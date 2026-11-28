@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from src.common.paths import EVAL_DIR, PROCESSED_DIR, REPO_ROOT
+from src.common.paths import EVAL_DIR, GOLDEN_DIR, PROCESSED_DIR, REPO_ROOT
 
 DEFAULT_DOC = "18-VBHN-VPQH-2026"
 FALLBACK_DOC = "45-2019-QH14"
@@ -45,8 +45,29 @@ def load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
-def split_of(index: int) -> str:
-    return "dev" if index % 5 < 3 else "test"
+def assign_splits(items: list[dict]) -> None:
+    """Chia dev/test 50/50 theo khóa thực thể (điều khoản), tất định và không rò rỉ.
+
+    Mọi bản ghi cùng một `_key` (cùng Điều, hoặc cùng case/oos) luôn về cùng một split.
+    Thứ tự xét khóa dựa trên sha256 để không phụ thuộc số Điều; ghép tham lam để hai split
+    cân bằng số *item* (mỗi câu một phiếu), gần 50/50 như SPEC §11 yêu cầu.
+    """
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item["_key"]] = counts.get(item["_key"], 0) + 1
+    order = sorted(counts, key=lambda key: (hashlib.sha256(key.encode("utf-8")).hexdigest(), key))
+    dev = test = 0
+    assignment: dict[str, str] = {}
+    for key in order:
+        size = counts[key]
+        if dev <= test:
+            assignment[key] = "dev"
+            dev += size
+        else:
+            assignment[key] = "test"
+            test += size
+    for item in items:
+        item["split"] = assignment[item.pop("_key")]
 
 
 def article_leaf_ids(chunks: list[dict], doc_id: str) -> dict[str, list[str]]:
@@ -78,6 +99,7 @@ def make_qa(chunks: list[dict]) -> list[dict]:
                 "question": f"Điều {number} quy định những nội dung gì?",
                 "gold_node_ids": leaves[number],
                 "gold_doc": DEFAULT_DOC,
+                "_key": f"{DEFAULT_DOC}:D{number}",
             }
         )
 
@@ -86,8 +108,9 @@ def make_qa(chunks: list[dict]) -> list[dict]:
             {
                 "type": "clause_lookup",
                 "question": f"Khoản {chunk['clause']} Điều {chunk['article']} quy định gì?",
-                "gold_node_ids": leaves.get(chunk["article"], []),
+                "gold_node_ids": [chunk["node_id"]],
                 "gold_doc": DEFAULT_DOC,
+                "_key": f"{DEFAULT_DOC}:D{chunk['article']}",
             }
         )
 
@@ -108,6 +131,7 @@ def make_qa(chunks: list[dict]) -> list[dict]:
                     "gold_node_ids": fallback_leaves.get(article, []),
                     "gold_doc": FALLBACK_DOC,
                     "expect_warning": True,
+                    "_key": f"{FALLBACK_DOC}:D{article}",
                 }
             )
 
@@ -119,13 +143,15 @@ def make_qa(chunks: list[dict]) -> list[dict]:
                 "gold_node_ids": [],
                 "gold_doc": None,
                 "expect_refusal": True,
+                "_key": f"oos:{question}",
             }
         )
 
+    items = items[:TOTAL_QA]
     for index, item in enumerate(items):
         item["qid"] = f"qa-{index + 1:03d}"
-        item["split"] = split_of(index)
-    return items[:TOTAL_QA]
+    assign_splits(items)
+    return items
 
 
 def make_calc() -> list[dict]:
@@ -151,6 +177,7 @@ def make_calc() -> list[dict]:
                     "hourly_wage": wage,
                     "hours": hour,
                     "expected_amount": wage * rate * hour // 100,
+                    "_key": f"calc:{plan}:{wage}:{hour}",
                 }
             )
     for years in range(1, 19):
@@ -160,11 +187,12 @@ def make_calc() -> list[dict]:
                 "question": f"Làm việc {years} năm thì được nghỉ hằng năm bao nhiêu ngày?",
                 "years": years,
                 "expected_days": 12 + years // 5,
+                "_key": f"calc_leave:{years}",
             }
         )
     for index, case in enumerate(cases):
         case["qid"] = f"calc-{index + 1:03d}"
-        case["split"] = split_of(index)
+    assign_splits(cases)
     return cases
 
 
@@ -188,11 +216,25 @@ def main(argv: list[str] | None = None) -> int:
     qa_sha = write_jsonl(EVAL_DIR / "qa_eval.jsonl", qa)
     calc_sha = write_jsonl(EVAL_DIR / "calc_eval.jsonl", calc)
 
+    # Tách split=test ra file riêng để giữ nguyên, không rò rỉ khi tune trên dev.
+    qa_test = [item for item in qa if item["split"] == "test"]
+    calc_test = [case for case in calc if case["split"] == "test"]
+    qa_test_sha = write_jsonl(GOLDEN_DIR / "qa_test.jsonl", qa_test)
+    calc_test_sha = write_jsonl(GOLDEN_DIR / "calc_test.jsonl", calc_test)
+
     counts: dict[str, int] = {}
+    split_counts: dict[str, int] = {}
     for item in qa:
         counts[item["type"]] = counts.get(item["type"], 0) + 1
+        split_counts[item["split"]] = split_counts.get(item["split"], 0) + 1
     print(f"qa: {len(qa)} items {counts} sha256={qa_sha}")
+    print(f"qa split: {split_counts}")
     print(f"calc: {len(calc)} items sha256={calc_sha}")
+    print(f"qa test: {len(qa_test)} items sha256={qa_test_sha} -> eval/golden/qa_test.jsonl")
+    print(
+        f"calc test: {len(calc_test)} items sha256={calc_test_sha} "
+        "-> eval/golden/calc_test.jsonl"
+    )
     print(f"out: {EVAL_DIR.relative_to(REPO_ROOT).as_posix()}")
     return 0
 

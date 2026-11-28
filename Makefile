@@ -3,9 +3,10 @@ export HF_HOME := $(HOME)/.cache/huggingface
 export PYTHONUTF8 := 1
 
 UV ?= uv
+RUN ?= $(UV) run --frozen
 T ?=
 
-.PHONY: dirs setup lint leak parse-stats build rules golden eval fetch-models ablate ablate-header serve test t check ocr ocr-force ocr-best ocr-metrics
+.PHONY: dirs setup lint leak parse-stats build rules golden eval eval-dev eval-test fetch-models ablate ablate-test ablate-header oos serve test t check ocr ocr-force ocr-best ocr-metrics
 
 OCR_JOBS ?= 4
 TESSDATA_BEST ?= $(HOME)/.local/share/tessdata_best
@@ -18,56 +19,70 @@ setup: dirs
 	$(UV) sync
 
 lint:
-	$(UV) run ruff check .
+	$(RUN) ruff check .
 
 leak:
-	$(UV) run python -m scripts.check_leak
+	$(RUN) python -m scripts.check_leak
 
 parse-stats:
-	$(UV) run python -m scripts.parse_stats
+	$(RUN) python -m scripts.parse_stats
 
 build:
-	$(UV) run python -m scripts.build_index
+	$(RUN) python -m scripts.build_index
 
 rules:
-	$(UV) run python -m scripts.extract_rules
+	$(RUN) python -m scripts.extract_rules
 
 golden:
-	$(UV) run python -m scripts.make_golden
+	$(RUN) python -m scripts.make_golden
 
-eval:
-	$(UV) run python -m scripts.eval --split all --coverage 0.85
+# Tune trên dev, chốt một lần trên test (SPEC §11).
+eval: eval-dev eval-test
+
+eval-dev:
+	$(RUN) python -m scripts.eval --split dev --coverage 0.85 --report results/eval_dev.json
+
+eval-test:
+	$(RUN) python -m scripts.eval --split test --coverage 0.85 --report results/eval_test.json
 
 fetch-models:
-	$(UV) run python -m scripts.fetch_models
+	$(RUN) python -m scripts.fetch_models
 
+# Quét alpha trên dev để chọn cấu hình; test dùng alpha đã chốt từ dev.
 ablate:
-	$(UV) run python -m scripts.ablate_retrieval
+	$(RUN) python -m scripts.ablate_retrieval --split dev --report results/retrieval_ablation.json
+
+ablate-test:
+	$(RUN) python -m scripts.ablate_retrieval --split test \
+		--alpha-from results/retrieval_ablation.json --report results/retrieval_ablation_test.json
 
 ablate-header:
-	$(UV) run python -m scripts.ablate_header all
+	$(RUN) python -m scripts.ablate_header all
+
+oos:
+	$(RUN) python -m scripts.tune_oos --split dev --report results/oos_thresholds.json
 
 serve:
-	$(UV) run uvicorn src.api.app:app --host 0.0.0.0 --port 8000
+	$(RUN) uvicorn src.api.app:app --host 0.0.0.0 --port 8000
 
 test:
-	$(UV) run pytest
+	$(RUN) pytest
 
 t:
-	$(UV) run pytest -q $(T)
+	$(RUN) pytest -q $(T)
 
 check: lint leak
-	$(UV) run pytest -m "not realdata and not model and not llm"
+	$(RUN) pytest -m "not realdata and not model and not llm"
 
 ocr:
-	$(UV) run python -m scripts.ocr --jobs $(OCR_JOBS)
+	$(RUN) python -m scripts.ocr --jobs $(OCR_JOBS)
 
 ocr-force:
-	$(UV) run python -m scripts.ocr --force --jobs $(OCR_JOBS)
+	$(RUN) python -m scripts.ocr --force --jobs $(OCR_JOBS)
 
 ocr-best:
-	$(UV) run python -m scripts.ocr --force --suffix=-best \
+	$(RUN) python -m scripts.ocr --force --suffix=-best \
 		--tessdata-dir $(TESSDATA_BEST) --jobs $(OCR_JOBS)
 
 ocr-metrics:
-	$(UV) run python -m scripts.ocr_metrics data/raw/*.txt
+	$(RUN) python -m scripts.ocr_metrics data/raw/*.txt

@@ -9,14 +9,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.common.config import load_settings
 from src.common.paths import EVAL_DIR, INDEX_DIR, PROCESSED_DIR, REPO_ROOT, RESULTS_DIR
-from src.core.pipeline import Pipeline
+from src.core.pipeline import DEFAULT_THRESHOLD, Pipeline
+from src.evaluation.metrics import bootstrap_ci, ndcg_at_k
 from src.retrieval.bm25 import BM25Index
 
 DEFAULT_DOC = "18-VBHN-VPQH-2026"
@@ -29,18 +30,6 @@ def load_jsonl(path: Path) -> list[dict]:
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def dcg(relevances: list[int]) -> float:
-    return sum(rel / math.log2(index + 2) for index, rel in enumerate(relevances))
-
-
-def ndcg_at_k(ranked: list[str], gold: set[str], k: int = 10) -> float:
-    if not gold:
-        return 0.0
-    gains = [1 if node_id in gold else 0 for node_id in ranked[:k]]
-    best = dcg([1] * min(len(gold), k))
-    return dcg(gains) / best if best else 0.0
 
 
 def tier_gold(nodes: dict[str, dict], gold_ids: list[str], tier: str) -> set[str]:
@@ -69,13 +58,16 @@ def evaluate_retrieval(tier: str, qa: list[dict], split: str) -> dict[str, Any]:
         item for item in qa if item["type"] != "oos" and (split == "all" or item["split"] == split)
     ]
     precision = recall = ndcg = mrr = 0.0
+    ndcg_scores: list[float] = []
     for item in items:
         gold = tier_gold(nodes, item["gold_node_ids"], tier)
         hits = index.search(item["question"], top_k=10)
         ranked = [chunks[hit.index]["node_id"] for hit in hits]
         precision += len(gold.intersection(ranked[:5])) / 5
         recall += len(gold.intersection(ranked)) / len(gold) if gold else 0.0
-        ndcg += ndcg_at_k(ranked, gold, 10)
+        score = ndcg_at_k(ranked, gold, 10)
+        ndcg += score
+        ndcg_scores.append(score)
         mrr += next((1 / (i + 1) for i, node_id in enumerate(ranked) if node_id in gold), 0.0)
     count = len(items) or 1
     return {
@@ -86,12 +78,17 @@ def evaluate_retrieval(tier: str, qa: list[dict], split: str) -> dict[str, Any]:
         "p_at_5": round(precision / count, 4),
         "recall_at_10": round(recall / count, 4),
         "ndcg_at_10": round(ndcg / count, 4),
+        "ndcg_at_10_ci95": bootstrap_ci(ndcg_scores),
         "mrr_at_10": round(mrr / count, 4),
     }
 
 
 def evaluate_answers(
-    qa: list[dict], calc: list[dict], split: str, coverage: float = 0.5
+    qa: list[dict],
+    calc: list[dict],
+    split: str,
+    coverage: float = 0.5,
+    threshold: float = DEFAULT_THRESHOLD,
 ) -> dict[str, Any]:
     """Chạy pipeline trên bộ đề: độ chính xác theo loại, vi phạm guard, độ đúng của calc."""
     pipeline = Pipeline(
@@ -100,6 +97,7 @@ def evaluate_answers(
         fallback_path=INDEX_DIR / "fallback_map.json",
         default_doc_id=DEFAULT_DOC,
         coverage_threshold=coverage,
+        threshold=threshold,
     )
     per_type: dict[str, dict[str, float]] = {}
     violations = 0
@@ -165,14 +163,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--coverage", type=float, default=0.5, help="ngưỡng IDF coverage để từ chối"
     )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=None,
+        help="ngưỡng raw-score BM25 để từ chối OOS; mặc định lấy từ config/thresholds.yaml",
+    )
     args = parser.parse_args(argv)
+
+    threshold = args.threshold
+    if threshold is None:
+        calibrated = load_settings().thresholds.bm25_min_score
+        threshold = calibrated if calibrated is not None else DEFAULT_THRESHOLD
 
     qa_path = EVAL_DIR / "qa_eval.jsonl"
     calc_path = EVAL_DIR / "calc_eval.jsonl"
     qa = load_jsonl(qa_path)
     calc = load_jsonl(calc_path)
     retrieval = [evaluate_retrieval(tier, qa, args.split) for tier in TIERS]
-    answers = evaluate_answers(qa, calc, args.split, coverage=args.coverage)
+    answers = evaluate_answers(qa, calc, args.split, coverage=args.coverage, threshold=threshold)
 
     report = {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -185,10 +194,12 @@ def main(argv: list[str] | None = None) -> int:
         "retrieval": retrieval,
         "answers": answers,
         "config": {
-            "dense": "unavailable",
-            "reranker": "unavailable",
-            "llm": "unavailable",
+            "retrieval": "bm25",
+            "dense": "disabled",
+            "reranker": "disabled",
+            "llm": "disabled",
             "coverage_threshold": args.coverage,
+            "bm25_min_score": threshold,
         },
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -197,9 +208,12 @@ def main(argv: list[str] | None = None) -> int:
         encoding="utf-8",
     )
     for row in retrieval:
+        lo = row["ndcg_at_10_ci95"]["lo"]
+        hi = row["ndcg_at_10_ci95"]["hi"]
         print(
             f"{row['tier']}: P@5={row['p_at_5']} R@10={row['recall_at_10']} "
-            f"nDCG@10={row['ndcg_at_10']} MRR@10={row['mrr_at_10']} ({row['items']} câu)"
+            f"nDCG@10={row['ndcg_at_10']} [{lo}, {hi}] MRR@10={row['mrr_at_10']} "
+            f"({row['items']} câu)"
         )
     print(f"answers: violations={answers['violations']}")
     for name, bucket in answers["types"].items():
