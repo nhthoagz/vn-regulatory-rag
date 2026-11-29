@@ -1,9 +1,9 @@
 # Ngưỡng OOS đặt trên ĐIỂM THÔ (cosine top-1, BM25 thô, logit reranker), không trên điểm fused.
-# calibrated: false cho tới khi scripts/tune_oos.py chạy trên dev (T23).
+# Trạng thái hiệu chỉnh do scripts/tune_oos.py ghi; không sửa tay.
 # Không được điền số bằng tay: giá trị phải do lần hiệu chỉnh ghi ra.
-calibrated: false
-bm25_min_score: null
+calibrated: true
+bm25_min_score: 1.5
 dense_min_cosine: null
 rerank_min_logit: null
 margin_ratio: null
-calibration_run: null
+calibration_run: results/oos_thresholds.json@2026-11-29T03:23:39Z

@@ -55,11 +55,39 @@ def refusal_curve(
 
 
 def select_threshold(rows: list[dict], max_fpr: float = 0.05) -> dict:
-    """Chọn ngưỡng có TPR cao nhất trong giới hạn FPR; nếu không đạt thì tối đa Youden J."""
+    """Chọn ngưỡng có TPR cao nhất trong giới hạn FPR; nếu không đạt thì tối đa Youden J.
+
+    Ưu tiên ngưỡng *nhỏ* trong nhóm cùng TPR để giữ biên an toàn cho câu trả lời được.
+    """
     within = [row for row in rows if row["fpr"] <= max_fpr]
     if within:
-        return max(within, key=lambda row: (row["tpr"], -row["fpr"], row["threshold"]))
-    return max(rows, key=lambda row: (row["tpr"] - row["fpr"], -row["fpr"], row["threshold"]))
+        return max(within, key=lambda row: (row["tpr"], -row["fpr"], -row["threshold"]))
+    return max(rows, key=lambda row: (row["tpr"] - row["fpr"], -row["fpr"], -row["threshold"]))
+
+
+def margin_threshold(records: list[dict], coverage: float) -> float | None:
+    """Trung điểm khoảng trống giữa max(score OOS) và min(score câu trả lời được).
+
+    Chọn trung điểm thay vì sát biên để ngưỡng không overfit sang test; trả None nếu hai
+    phân bố chồng lấp (không tách được bằng raw score).
+    """
+    answerable = [
+        record["score"]
+        for record in records
+        if not record["oos"] and record["no_article"] and record["coverage"] >= coverage
+    ]
+    # Chỉ câu OOS mà coverage KHÔNG chặn được mới cần ngưỡng raw-score gánh.
+    oos = [
+        record["score"]
+        for record in records
+        if record["oos"] and record["no_article"] and record["coverage"] >= coverage
+    ]
+    if not answerable or not oos:
+        return None
+    lowest_answerable, highest_oos = min(answerable), max(oos)
+    if highest_oos >= lowest_answerable:
+        return None
+    return round((lowest_answerable + highest_oos) / 2, 4)
 def crosstab(records: list[dict], threshold: float, coverage: float) -> dict[str, int]:
     """Bảng chéo trên câu trả lời được: gold có ở top-1 không × hệ có từ chối không."""
     table = {
@@ -79,6 +107,27 @@ def crosstab(records: list[dict], threshold: float, coverage: float) -> dict[str
     return table
 
 
+def choose_threshold(
+    records: list[dict],
+    table: list[dict],
+    coverage: float,
+    max_fpr: float = 0.05,
+    default: float = DEFAULT_THRESHOLD,
+) -> tuple[dict, str]:
+    """Chọn ngưỡng + tên chiến lược, tách khỏi I/O để test được.
+
+    Nếu bảng không phân tách được (mọi ngưỡng cho cùng FPR/TPR) thì giữ mặc định tài liệu
+    thay vì "hiệu chỉnh" thành một giá trị không có bằng chứng.
+    """
+    separable = len({(row["fpr"], row["tpr"]) for row in table}) > 1
+    if not separable:
+        return refusal_curve(records, coverage, [default])[0], "retained_default_no_separation"
+    margin = margin_threshold(records, coverage)
+    if margin is not None:
+        return refusal_curve(records, coverage, [margin])[0], "margin_midpoint"
+    return select_threshold(table, max_fpr), "max_tpr_within_fpr"
+
+
 def update_thresholds_yaml(threshold: float, report_ref: str) -> str:
     """Cập nhật ngưỡng đã hiệu chỉnh, giữ nguyên comment của file."""
     text = THRESHOLDS_YAML.read_text(encoding="utf-8")
@@ -88,6 +137,13 @@ def update_thresholds_yaml(threshold: float, report_ref: str) -> str:
     )
     text = re.sub(
         r"^calibration_run:.*$", f"calibration_run: {report_ref}", text, count=1, flags=re.M
+    )
+    text = re.sub(
+        r"^# calibrated:.*$",
+        "# Trạng thái hiệu chỉnh do scripts/tune_oos.py ghi; không sửa tay.",
+        text,
+        count=1,
+        flags=re.M,
     )
     THRESHOLDS_YAML.write_text(text, encoding="utf-8")
     return text
@@ -131,8 +187,30 @@ def main(argv: list[str] | None = None) -> int:
 
     thresholds = sorted({record["score"] for record in records} | {0.0, DEFAULT_THRESHOLD})
     table = refusal_curve(records, args.coverage, thresholds)
-    chosen = select_threshold(table, args.max_fpr)
+
+    chosen, strategy = choose_threshold(records, table, args.coverage, args.max_fpr)
+    separable = strategy != "retained_default_no_separation"
     prior = next((row for row in table if row["threshold"] == round(DEFAULT_THRESHOLD, 4)), None)
+
+    answerable_scores = sorted(
+        record["score"]
+        for record in records
+        if not record["oos"] and record["no_article"] and record["coverage"] >= args.coverage
+    )
+    oos_scores = sorted(
+        record["score"]
+        for record in records
+        if record["oos"] and record["no_article"] and record["coverage"] >= args.coverage
+    )
+    score_stats = {
+        "answerable_n": len(answerable_scores),
+        "answerable_min": answerable_scores[0] if answerable_scores else None,
+        "answerable_median": (
+            answerable_scores[len(answerable_scores) // 2] if answerable_scores else None
+        ),
+        "oos_needing_score_n": len(oos_scores),
+        "oos_max": oos_scores[-1] if oos_scores else None,
+    }
 
     report = {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -144,11 +222,19 @@ def main(argv: list[str] | None = None) -> int:
         "chunks_sha256": sha256_file(PROCESSED_DIR / "chunks_leaf.jsonl"),
         "prior_threshold": DEFAULT_THRESHOLD,
         "prior_row": prior,
+        "chosen_strategy": strategy,
+        "separable": separable,
         "chosen": chosen,
+        "score_stats": score_stats,
         "chosen_threshold": chosen["threshold"],
         "crosstab": crosstab(records, chosen["threshold"], args.coverage),
         "dense_min_cosine": None,
         "note": "Chi hieu chinh BM25 (pipeline bm25-only); dense/rerank de null.",
+        "caveat": (
+            "Gold dev hien tai: moi cau tra loi duoc deu neu 'Dieu N' nen di nhanh article "
+            "va khong qua guard diem; vi vay FPR do bang raw-score khong co y nghia. "
+            "Can bo sung cau hoi ngon ngu tu nhien (khong neu so Dieu) de do FPR that."
+        ),
         "table": table,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
