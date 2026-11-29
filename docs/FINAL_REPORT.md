@@ -23,65 +23,102 @@ Mọi con số dưới đây copy từ artifact trong `results/` và `data/`, k�
 
 ## 2. Bộ đề và kết quả trả lời
 
-`eval/qa_eval.jsonl` sha256 `f4d1d4a66558bcf6b11a16919af116c91a3f63b4e35dd7bcddbdbae7f57b1352`
+`eval/qa_eval.jsonl` sha256 `ae7ed07bfdabb0c67e772afa68cc6d347185a92da72422e0f8426494a4a85e91`
 (200 câu: 120 tra Điều, 40 tra Khoản, 20 Điều thiếu, 20 ngoài phạm vi)
-`eval/calc_eval.jsonl` sha256 `306a0920f799b0004b4251d7dc5f5a415670a65baa7cbfa17617c1706df6ade9` (30 case)
+`eval/calc_eval.jsonl` sha256 `95f6ae6d5b0dc7ff4c1012acb45702bdf92ae45c1d6fa4ed49320b56a10c5099`
+(30 case)
 
 Sinh bằng mẫu tất định (`generator: template_v1`). **Chưa được người dùng kiểm duyệt tay** (SPEC §11).
+Chia dev/test **50/50 theo điều khoản** trong `scripts/make_golden.py`: mọi bản ghi cùng một điều luôn
+về cùng một split (không rò rỉ), ghép tham lam theo số item → dev 100 / test 100, calc 15/15.
 
-`results/eval_report.json` sha256 `f8555d42b97f1aa1488c09e81bd518a4fdfa232edb00bc26dd820359d8268414`
-
-| Loại | Số câu | Độ chính xác |
+| Loại | dev (100 câu) | test (100 câu) |
 |---|---|---|
-| `article_lookup` | 120 | 1.00 |
-| `clause_lookup` | 40 | 1.00 |
-| `fallback_article` | 20 | 1.00 (trích bản gốc + cảnh báo) |
-| `oos` | 20 | 0.95 |
-| `calc_*` | 30 | 30/30 |
-| Vi phạm guard | — | 1 |
+| `article_lookup` | 1.00 (56) | 1.00 (64) |
+| `clause_lookup` | 1.00 (21) | 1.00 (19) |
+| `fallback_article` | 1.00 (10, trích bản gốc + cảnh báo) | 1.00 (10) |
+| `oos` | 1.00 (13) | 0.857 (6/7) |
+| `calc_*` | 15/15 | 15/15 |
+| Vi phạm guard | 0 | 1 (`qa-029`) |
 
-Tách tập: `results/eval_dev.json` sha256 `c23db9bf4594d1fe217787a7c8981bcae924cb475a0e9211e47d82d3bf51368f`
-(oos 0.9167, calc 18/18); `results/eval_test.json` sha256
-`6b73c65c853a0741d4dd1183381ccf4baa65622ab283efaa6e3c4fecb282331a` (oos 1.00, calc 12/12).
-Ngưỡng từ chối `coverage=0.85` chọn trên dev.
+`results/eval_dev.json` sha256 `6e15f5bb5f23d21700fa93d93f7a17c53a89c708fb418ffd06e71f7e2de77c7f`;
+`results/eval_test.json` sha256 `8538e5564ce90fecc414a374e64327598feafb4a5e7b19bfd23aa0927ee4a4e6`.
+Ngưỡng từ chối `coverage=0.85` + raw-score `1.5`, hiệu chỉnh trên dev (§3c).
+Câu test lọt guard: `qa-029` — số `0` trong câu trả lời không có trong nguồn trích.
 
 ## 3. Ablation header trích dẫn (BM25, không cần model)
 
-`results/header_ablation.json` sha256 `09fa6a1a35cf7c811bb723fda0830c6f495895c309f17971cec88b1dd19382d7`
+`results/header_ablation.json` sha256 `1ee0981102d7ed9bbc1dd5010126feb3775ee2b6cdad642114c1b0846656c8bb`
+(180 câu trả lời được, split `all`, gold sha `ae7ed07b…`)
 
 | Header | P@5 | nDCG@10 | MRR@10 |
 |---|---|---|---|
-| `true` | 0.1389 | 0.2161 | 0.2615 |
-| `none` | 0.0044 | 0.0045 | 0.0074 |
-| `placebo` | 0.0056 | 0.0069 | 0.0110 |
+| `true` | 0.0800 | 0.2209 | 0.2257 |
+| `none` | 0.0033 | 0.0038 | 0.0056 |
+| `placebo` | 0.0056 | 0.0058 | 0.0103 |
 
 Đọc số này cho đúng: (a) gold của câu "Điều N quy định gì?" là **toàn bộ node lá của Điều N** nên
 Recall/P@5 mức node bị phạt; chất lượng trả lời thật đo ở `gold_cited` = 1.00. (b) Khoảng cách
 true ≫ none/placebo phần lớn vì câu hỏi có chứa "Điều N" — header giúp khớp đúng số Điều; đây là
 tác dụng thật của header nhưng không chứng minh header giúp hiểu ngữ nghĩa.
 
-## 3b. Ablation retrieval đầy đủ: BM25 vs dense vs fusion (leaf, 180 câu)
+## 3b. Ablation retrieval đầy đủ: BM25 vs dense vs fusion (leaf)
 
-`results/retrieval_ablation.json` (sha256 ở §7)
+Tune trên dev (quét alpha 0.0–1.0), chốt trên test một lần với `--alpha-from` (không chọn lại trên test).
+CI95 là bootstrap percentile trên nDCG@10 từng câu (1000 lần, seed 42); Δ là paired diff trên cùng qid.
 
-| Hệ | P@5 | R@10 | nDCG@10 | MRR@10 |
-|---|---|---|---|---|
-| BM25 | 0.1389 | 0.2554 | 0.2161 | 0.2615 |
-| bge-m3 dense | 0.1078 | 0.1786 | 0.1498 | 0.2328 |
-| bge-m3 linear | 0.1378 | 0.2647 | 0.2205 | 0.3230 |
-| bge-m3 rrf | 0.1067 | 0.1964 | 0.1727 | 0.2726 |
-| e5-large dense | 0.1022 | 0.1890 | 0.1574 | 0.2393 |
-| **e5-large linear** | **0.1522** | **0.2879** | **0.2334** | **0.3273** |
-| e5-large rrf | 0.1356 | 0.2103 | 0.1980 | 0.3152 |
+`results/retrieval_ablation.json` (dev, 87 câu) — sha256 `bc301100db118f1d5f7a4cffbd0952835928e6e2a3067de7741815dc0ad0e615`
+
+| Hệ | P@5 | R@10 | nDCG@10 [CI95] | MRR@10 | Δ nDCG vs BM25 |
+|---|---|---|---|---|---|
+| BM25 | 0.0874 | 0.3151 | 0.2510 [0.1715, 0.3313] | 0.2538 | — |
+| bge-m3 dense | 0.0851 | 0.2450 | 0.1691 [0.1157, 0.2241] | 0.1972 | -0.0819 (có ý nghĩa) |
+| bge-m3 linear (α=0.3) | 0.1103 | 0.3359 | 0.2644 [0.1891, 0.3372] | 0.2989 | +0.0133 (ns) |
+| bge-m3 rrf | 0.0690 | 0.2656 | 0.1996 [0.1342, 0.2644] | 0.2343 | -0.0515 (ns) |
+| e5-large dense | 0.0713 | 0.2641 | 0.1677 [0.1178, 0.2216] | 0.1802 | -0.0833 (có ý nghĩa) |
+| e5-large linear (α=0.4) | 0.1149 | 0.3572 | 0.2571 [0.1933, 0.3240] | 0.2782 | +0.0061 (ns) |
+| e5-large rrf | 0.0920 | 0.2656 | 0.2176 [0.1567, 0.2863] | 0.2601 | -0.0335 (ns) |
+
+`results/retrieval_ablation_test.json` (test, 93 câu) — sha256
+`27d5c2a226cfc3f71e77dbeaba1de995c9700f5b5de0de2330447f8a8001e439`
+
+| Hệ | P@5 | R@10 | nDCG@10 [CI95] | MRR@10 | Δ nDCG vs BM25 |
+|---|---|---|---|---|---|
+| BM25 | 0.0731 | 0.2592 | 0.1926 [0.1294, 0.2588] | 0.1995 | — |
+| bge-m3 dense | 0.0968 | 0.2057 | 0.1553 [0.1083, 0.2013] | 0.2135 | -0.0373 (ns) |
+| bge-m3 linear (α=0.3) | 0.1011 | 0.2851 | 0.2273 [0.1668, 0.2905] | 0.2791 | +0.0347 [0.0002, 0.0697] |
+| bge-m3 rrf | 0.0796 | 0.2462 | 0.1795 [0.1255, 0.2308] | 0.2189 | -0.0131 (ns) |
+| e5-large dense | 0.0946 | 0.2311 | 0.1676 [0.1211, 0.2164] | 0.2286 | -0.0250 (ns) |
+| e5-large linear (α=0.4) | 0.1376 | 0.3382 | 0.2445 [0.1908, 0.3004] | 0.3191 | +0.0519 [-0.0034, 0.1059] (ns) |
+| e5-large rrf | 0.1118 | 0.2607 | 0.1971 [0.1465, 0.2517] | 0.2485 | +0.0045 (ns) |
 
 Đọc số cho đúng:
-- **Dense đơn lẻ kém BM25** trên corpus nhỏ, miền hẹp này — vì phần lớn câu hỏi chứa đúng số Điều
-  ("Điều 98 …") và BM25 khớp từ khoá rất mạnh. Đây là kết quả thật, không phải lỗi cấu hình.
-- **Fusion linear tốt nhất**: e5-large + BM25 = P@5 0.1522 (+9.6% so BM25), R@10 0.2879 (+12.7%),
-  nDCG@10 0.2334 (+8.0%), MRR@10 0.3273 (+25.2%). RRF kém linear ở thiết lập này.
-- Chưa có reranker; chưa tune `alpha` (đang 0.5) và chưa tune `max_seq_length` (512, `truncated`
-  ghi trong report).
-- Đã kiểm serving: `POST /ask` với `mode=bm25` và `mode=linear` đều trả 200, 5 node, 0 vi phạm guard.
+- **Dense đơn lẻ kém BM25** và chênh lệch có ý nghĩa trên dev (-8.19pp bge-m3, -8.33pp e5): câu hỏi
+  chứa đúng số Điều ("Điều 98 …") nên BM25 khớp từ khoá rất mạnh.
+- **Fusion linear là cấu hình tốt nhất**, nhưng cải thiện theo nDCG@10 mong manh: bge-m3 α=0.3 trên
+  test +3.47pp với CI `[0.0002, 0.0697]` (sát biên); e5-large α=0.4 cao nhất 0.2445 (+5.19pp) nhưng CI
+  `[-0.0034, 0.1059]` **chứa 0** → không kết luận có ý nghĩa.
+- Theo P@5/MRR thì hybrid tốt hơn rõ: test e5-large linear P@5 0.1376 (×1.88 so BM25), MRR 0.3191
+  (×1.60). RRF kém linear ở thiết lập này.
+- Chưa có reranker; `max_seq_length=512` (cột `truncated` trong report ghi mức cắt).
+
+## 3c. Hiệu chỉnh ngưỡng từ chối OOS (T23)
+
+`results/oos_thresholds.json` sha256 `b91208245bf746a03f85767e250e58c92e8d4d6f2c7dbba65eb0cb199d550153`,
+chạy trên dev, `coverage=0.85`.
+
+| Ngưỡng raw-score | FPR (câu trả lời được bị từ chối) | TPR (OOS bị từ chối) |
+|---|---|---|
+| 0.0 | 0.0000 (0/87) | 1.0000 (13/13) |
+| 1.5 (mặc định) | 0.0000 (0/87) | 1.0000 (13/13) |
+| 26.3654 | 0.0000 (0/87) | 1.0000 (13/13) |
+
+Kết luận trung thực: bảng **không tách được** — mọi câu trả lời được trong gold đều nêu "Điều N" nên
+pipeline đi nhánh article và không qua guard điểm; việc từ chối OOS hoàn toàn do `coverage=0.85` làm.
+Vì không có bằng chứng để đổi, `scripts/tune_oos.py` giữ mặc định `bm25_min_score: 1.5`
+(`chosen_strategy: retained_default_no_separation`) và đánh dấu `calibrated: true` kèm con trỏ
+`calibration_run`. Bảng chéo trên tập trả lời được: gold ở top-1 & trả lời 18, gold thiếu & trả lời 69,
+0 trường hợp bị từ chối nhầm. Cần bổ sung câu hỏi ngôn ngữ tự nhiên để đo FPR thật.
 
 ## 4. Đã làm
 
@@ -92,27 +129,36 @@ tác dụng thật của header nhưng không chứng minh header giúp hiểu n
   +1 ngày/5 năm, khấu trừ 30%), mỗi rule có `evidence` nguyên văn và test `evidence ⊂ node text`.
 - Retrieval BM25 thuần Python, lọc theo Điều, từ chối bằng IDF coverage; guard 3 luật; API FastAPI
   (`/health`, `/ask`, `/calc/overtime`, `/calc/leave`); eval harness; Dockerfile; CI.
+- Chia bộ đề dev/test 50/50 theo điều khoản (`scripts/make_golden.py`), không rò rỉ (cùng Điều → cùng split).
+- Ablation retrieval có CI95 (bootstrap percentile, seed 42) + paired diff; quét alpha trên dev, chốt test
+  một lần với `--alpha-from`. Hiệu chỉnh ngưỡng OOS trên dev (`scripts/tune_oos.py`) ghi `calibrated: true`.
 
 ## 5. Chưa làm (lý do thật, không tô hồng)
 
 - **Dense**: ĐÃ làm (bge-m3 + multilingual-e5-large, cache theo `chunk_sha`, embed CPU) + fusion
-  `linear`/`rrf`; số ở §3b. **Reranker cross-encoder**: chưa (thêm ~1.1 GB model, chưa có ngân sách).
+  `linear`/`rrf`, có CI95 + paired diff; số ở §3b. **Reranker cross-encoder**: chưa (thêm ~1.1 GB model).
 - **LLM viết câu trả lời**: client OpenAI-compatible đã có (`src/core/llm.py`, 4 test) nhưng **chưa bật**
   vì `sudo` cần mật khẩu để cài Ollama → không cài phi tương tác được. Câu trả lời hiện là trích nguyên văn.
+- **Calibration OOS**: đã chạy nhưng **không tách được** trên gold hiện tại (§3c) — cần bổ sung câu hỏi
+  ngôn ngữ tự nhiên không nêu số Điều thì bảng ngưỡng↔FPR mới đo được FPR thật.
 - **Gradio UI** (§10): có scaffold `src/ui/gradio_app.py` (import lazy), chưa cài `gradio` nên chưa chạy.
-- Chưa làm: mở rộng cross-reference, bảng calibration OOS đầy đủ (mới quét ngưỡng trên dev), tune
-  `alpha`/rerank, human review bộ đề.
-- Docker/CI mới ở mức file, **chưa chạy thật** (docker chưa cài trên máy).
+- Chưa làm: mở rộng cross-reference, tune trọng số RRF, human review bộ đề.
+- Docker/CI mới ở mức file, **chưa chạy thật** (docker chưa cài; chưa xác nhận một lần CI xanh).
 
 ## 6. Tái tạo
 
 ```bash
-make ocr      # nếu chưa có *-ocr.pdf (đã chạy: 86/86 và 83/83 trang đạt)
-make build    # nodes/chunks/ingest_report/fallback_map
-make rules    # rules/*.yaml có evidence nguyên văn
-make golden && make eval
-python -m scripts.ablate_header all
-make serve    # http://127.0.0.1:8000/docs
+make ocr            # nếu chưa có *-ocr.pdf (đã chạy: 86/86 và 83/83 trang đạt)
+make build          # nodes/chunks/ingest_report/fallback_map
+make rules          # rules/*.yaml có evidence nguyên văn
+make golden         # eval/qa_eval.jsonl + eval/calc_eval.jsonl, chia dev/test 50/50
+make eval           # eval-dev + eval-test
+make fetch-models   # bge-m3 + multilingual-e5-large (embed CPU)
+make ablate         # dev: quét alpha, ghi results/retrieval_ablation.json
+make ablate-test    # test: dùng alpha từ dev, results/retrieval_ablation_test.json
+make ablate-header  # results/header_ablation.json (BM25, không cần model)
+make oos            # hiệu chỉnh ngưỡng OOS trên dev, ghi config/thresholds.yaml
+make serve          # http://127.0.0.1:8000/docs
 ```
 
 `rules/*.yaml`, `data/processed/`, `data/index/`, `data/ingest_report.json` không commit vì chứa
@@ -124,13 +170,15 @@ text luật (rule 4) — tái tạo bằng `make rules` và `make build`.
 |---|---|
 | `results/parse_stats.json` | `0f9f161960d467f42b2f5c0b0076969b5d584310218a0d9c5b61105c55bcc84a` |
 | `data/ingest_report.json` | `afd899fa04dc838ebbcf5fa9362c9988ced2df6747f051d77f1a86a309378a84` |
-| `eval/qa_eval.jsonl` | `f4d1d4a66558bcf6b11a16919af116c91a3f63b4e35dd7bcddbdbae7f57b1352` |
-| `eval/calc_eval.jsonl` | `306a0920f799b0004b4251d7dc5f5a415670a65baa7cbfa17617c1706df6ade9` |
-| `results/eval_report.json` | `f8555d42b97f1aa1488c09e81bd518a4fdfa232edb00bc26dd820359d8268414` |
-| `results/eval_dev.json` | `c23db9bf4594d1fe217787a7c8981bcae924cb475a0e9211e47d82d3bf51368f` |
-| `results/eval_test.json` | `6b73c65c853a0741d4dd1183381ccf4baa65622ab283efaa6e3c4fecb282331a` |
-| `results/header_ablation.json` | `09fa6a1a35cf7c811bb723fda0830c6f495895c309f17971cec88b1dd19382d7` |
-| `results/retrieval_ablation.json` | `071cc65497126e77bdd6c89da510b5d5194d8a709e14eff76bba8d38aac13758` |
+| `eval/qa_eval.jsonl` | `ae7ed07bfdabb0c67e772afa68cc6d347185a92da72422e0f8426494a4a85e91` |
+| `eval/calc_eval.jsonl` | `95f6ae6d5b0dc7ff4c1012acb45702bdf92ae45c1d6fa4ed49320b56a10c5099` |
+| `results/eval_dev.json` | `6e15f5bb5f23d21700fa93d93f7a17c53a89c708fb418ffd06e71f7e2de77c7f` |
+| `results/eval_test.json` | `8538e5564ce90fecc414a374e64327598feafb4a5e7b19bfd23aa0927ee4a4e6` |
+| `results/header_ablation.json` | `1ee0981102d7ed9bbc1dd5010126feb3775ee2b6cdad642114c1b0846656c8bb` |
+| `results/retrieval_ablation.json` | `bc301100db118f1d5f7a4cffbd0952835928e6e2a3067de7741815dc0ad0e615` |
+| `results/retrieval_ablation_test.json` | `27d5c2a226cfc3f71e77dbeaba1de995c9700f5b5de0de2330447f8a8001e439` |
+| `results/oos_thresholds.json` | `b91208245bf746a03f85767e250e58c92e8d4d6f2c7dbba65eb0cb199d550153` |
+| `config/thresholds.yaml` | `421abfc0999a714e41b77779af699b25c59db9d3c8d759be8dd6e84bc584e02b` |
 
 Model đã tải (không commit): `BAAI/bge-m3`, `intfloat/multilingual-e5-large` trong `HF_HOME`.
 Cache dense: `data/index/dense-{bge-m3,e5-large}-973e4ab6c318.npy` (1603×1024 float32, ~6.6 MB mỗi file).

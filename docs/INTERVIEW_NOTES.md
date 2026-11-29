@@ -25,8 +25,9 @@ Trả lời câu hỏi pháp lý lao động **có trích dẫn kiểm chứng �
 ## Kết quả (copy từ artifact, xem `docs/FINAL_REPORT.md`)
 
 - Ingest: gốc 17 Chương/220 Điều; hợp nhất 17/216 + thiếu `[76,77,78,79]`; 0 lỗi; node_id duy nhất 100%.
-- Trả lời: article 1.00, clause 1.00, fallback 1.00, OOS 0.95, calc 30/30, 1 vi phạm guard.
-- Ablation header (BM25): `true` P@5 0.1389 vs `none` 0.0044 vs `placebo` 0.0056.
+- Trả lời (dev 100 / test 100 câu): article 1.00 (56/64), clause 1.00 (21/19), fallback 1.00 (10/10),
+  OOS dev 1.00 (13) / test 0.857 (6/7), calc 15/15, 1 vi phạm guard (test `qa-029`).
+- Ablation header (BM25, 180 câu): `true` P@5 0.0800 vs `none` 0.0033 vs `placebo` 0.0056.
 
 ## Trung thực về giới hạn
 
@@ -39,4 +40,5 @@ Trả lời câu hỏi pháp lý lao động **có trích dẫn kiểm chứng �
 ## Nếu có thêm thời gian
 
 Reranker cross-encoder trên top-20; LLM viết câu trả lời có kiểm chứng (guard đã sẵn); mở rộng
-cross-reference; calibrate OOS trên tập lớn hơn; human review bộ đề trước khi đóng băng test set.
+cross-reference; bổ sung câu hỏi ngôn ngữ tự nhiên (không nêu số Điều) để calibrate OOS đo được FPR
+thật; human review bộ đề trước khi đóng băng test set.

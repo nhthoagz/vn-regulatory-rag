@@ -20,24 +20,33 @@ Số nào chưa sinh ra được từ artifact thì không được viết vào 
 |---|---|---|
 | 0 | Khung repo, `.gitignore`, CI | xong |
 | 1 | OCR 2 file scan (83/83 và 86/86 trang) | xong |
-| 2 | Config + test harness (106 test nhanh, 11 realdata) | xong |
+| 2 | Config + test harness (137 test toàn bộ `make test`; 125 test nhanh `make check`) | xong |
 | 3 | Parse Điều/Khoản/Điểm: gốc 220 Điều, hợp nhất 216 (thiếu 76–79) | xong |
 | 4 | Truy xuất BM25 + dense (bge-m3, e5-large) + fusion linear/rrf + OOS | xong |
 | 5 | Trả lời trích nguyên văn + guard 3 luật | xong |
 | 6 | Tool tính toán + 13 rule có evidence nguyên văn | xong |
-| 7 | Bộ đề 200 câu + 30 case, eval | xong (chưa human review) |
+| 7 | Bộ đề 200 câu + 30 case, eval (dev/test 50/50) | xong (chưa human review) |
 | 8 | Ablation header + ablation retrieval 7 cấu hình | xong (chưa reranker) |
 | 9 | API FastAPI (chạy), Docker + CI (file, chưa chạy), Gradio (scaffold) | một phần |
 | 10 | Báo cáo final | xong (`docs/FINAL_REPORT.md`) |
 
-### Kết quả chính (copy từ artifact)
+### Kết quả chính (copy từ artifact, kèm CI95)
 
-- Trả lời: article 1.00 (120 câu), clause 1.00 (40), fallback 1.00 (20), OOS 0.95 (20), calc 30/30,
-  1 vi phạm guard — `results/eval_report.json`.
-- Retrieval: BM25 P@5 0.1389 / MRR 0.2615; **e5-large + linear P@5 0.1522 / MRR 0.3273** —
-  `results/retrieval_ablation.json`.
-- Ablation header: `true` P@5 0.1389 vs `none` 0.0044 vs `placebo` 0.0056 —
+- Trả lời (BM25, coverage 0.85, ngưỡng điểm 1.5):
+  dev 100 câu — article 1.00 (56), clause 1.00 (21), fallback 1.00 (10), OOS 1.00 (13), calc 15/15,
+  0 vi phạm; test 100 câu — article 1.00 (64), clause 1.00 (19), fallback 1.00 (10), OOS 0.857 (6/7),
+  calc 15/15, 1 vi phạm — `results/eval_dev.json`, `results/eval_test.json`.
+- Retrieval lá (BM25): dev P@5 0.0874 / nDCG@10 0.2510 [0.1715, 0.3313]; test P@5 0.0731 /
+  nDCG@10 0.1926 [0.1294, 0.2588].
+- Ablation retrieval: dense một mình **kém hơn** BM25 (dev -8.19pp, CI chênh lệch không chứa 0);
+  linear bge-m3 α=0.3 dev +1.33pp (CI chứa 0), test +3.47pp (CI [0.0002, 0.0697]);
+  linear e5-large α=0.4 test +5.19pp nhưng CI [-0.0034, 0.1059] → **chưa kết luận có ý nghĩa theo
+  nDCG@10**, dù P@5 ×1.88 và MRR ×1.60 so BM25 —
+  `results/retrieval_ablation.json`, `results/retrieval_ablation_test.json`.
+- Ablation header: `true` nDCG@10 0.2209 vs `none` 0.0038 vs `placebo` 0.0058 —
   `results/header_ablation.json`.
+- Ngưỡng OOS: giữ mặc định 1.5 (calibrated) vì bảng ngưỡng↔FPR trên dev không tách được —
+  mọi câu trả lời được đều nêu "Điều N" nên không đi qua guard điểm — `results/oos_thresholds.json`.
 
 ## Dữ liệu
 
