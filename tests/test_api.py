@@ -8,6 +8,7 @@ from src.api.app import app
 client = TestClient(app)
 
 
+@pytest.mark.realdata
 def test_health_reports_loaded_index() -> None:
     response = client.get("/health")
     assert response.status_code == 200
@@ -48,6 +49,7 @@ def test_ask_warns_when_article_missing_from_consolidated_document() -> None:
     assert "thiếu Điều 76" in payload["warnings"][0]
 
 
+@pytest.mark.realdata
 def test_calc_overtime_uses_rule_from_yaml() -> None:
     response = client.post(
         "/calc/overtime", json={"hourly_wage": "50000", "hours": "4", "kind": "weekday"}
@@ -59,6 +61,7 @@ def test_calc_overtime_uses_rule_from_yaml() -> None:
     assert payload["source_node_id"].endswith("D98.K1.a")
 
 
+@pytest.mark.realdata
 def test_calc_leave_adds_seniority_days() -> None:
     response = client.post("/calc/leave", json={"years_of_service": 11, "base_days": 12})
     assert response.status_code == 200

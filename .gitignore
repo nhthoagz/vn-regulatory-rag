@@ -34,7 +34,7 @@ __pycache__/
 .uv-cache/
 
 # local scratch (agent temp files)
-.tmp_*.sh
+.tmp_*
 .msg
 .msg2
 
