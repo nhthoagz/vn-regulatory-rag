@@ -12,8 +12,10 @@ from pydantic import BaseModel, Field
 from src.common.config import load_settings
 from src.common.paths import INDEX_DIR, PROCESSED_DIR
 from src.core import tools
+from src.core.llm import load_env
 from src.core.pipeline import Pipeline
 
+load_env()
 app = FastAPI(title="vn-regulatory-rag", version="0.1.0")
 
 
