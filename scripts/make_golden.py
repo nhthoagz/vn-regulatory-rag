@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -147,10 +148,71 @@ def make_qa(chunks: list[dict]) -> list[dict]:
             }
         )
 
-    items = items[:TOTAL_QA]
+    return items[:TOTAL_QA]
+
+
+def finalize_qa(items: list[dict]) -> list[dict]:
+    """Gán qid và chia split một lần cho toàn bộ câu mẫu + câu NL (cùng một Điều về cùng split)."""
     for index, item in enumerate(items):
         item["qid"] = f"qa-{index + 1:03d}"
     assign_splits(items)
+    return items
+
+
+def nl_article_of(node_id: str) -> str:
+    """Lấy số Điều từ node_id dạng DOC:D<art>[.K...] (bỏ hậu tố chữ như D2a)."""
+    code = node_id.split(":", 1)[-1]
+    digits: list[str] = []
+    for char in code[1:]:
+        if char.isdigit():
+            digits.append(char)
+        else:
+            break
+    return "".join(digits)
+
+
+def load_nl(path: Path, chunks: list[dict], existing: list[dict]) -> list[dict]:
+    """Nạp câu hỏi NL do người/LLM soạn (SPEC §11), kiểm bất biến trước khi vào bộ đề.
+
+    Chặn: câu rỗng, câu chứa "Điều <số>", trùng câu, gold rỗng, gold không phải leaf chunk,
+    gold trải trên nhiều Điều. Mọi câu NL được đánh `author`/`review_status` để giữ dấu vết.
+    """
+    leaf_ids = {chunk["node_id"] for chunk in chunks if chunk["doc_id"] == DEFAULT_DOC}
+    seen = {item["question"] for item in existing}
+    items: list[dict] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        question = record["question"].strip()
+        if not question:
+            raise ValueError("câu hỏi NL rỗng")
+        if re.search(r"Điều\s*\d", question):
+            raise ValueError(f"câu hỏi NL chứa số Điều: {question}")
+        if question in seen:
+            raise ValueError(f"câu hỏi NL trùng: {question}")
+        seen.add(question)
+        gold = record["gold_node_ids"]
+        if not gold:
+            raise ValueError(f"câu hỏi NL không có gold: {question}")
+        for node in gold:
+            if node not in leaf_ids:
+                raise ValueError(f"gold không phải leaf chunk của {DEFAULT_DOC}: {node}")
+        article = nl_article_of(gold[0])
+        for node in gold:
+            if nl_article_of(node) != article:
+                raise ValueError(f"gold khác Điều trong cùng câu: {question}")
+        items.append(
+            {
+                "type": "nl_qa",
+                "question": question,
+                "gold_node_ids": gold,
+                "gold_doc": record.get("gold_doc", DEFAULT_DOC),
+                "author": record.get("author", "llm"),
+                "review_status": record.get("review_status", "pending"),
+                "_key": f"{DEFAULT_DOC}:D{article}",
+            }
+        )
     return items
 
 
@@ -208,10 +270,19 @@ def write_jsonl(path: Path, records: list[dict]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qa", type=int, default=TOTAL_QA)
+    parser.add_argument(
+        "--nl-file",
+        type=Path,
+        default=None,
+        help="JSONL câu hỏi tự nhiên (gold_node_ids là leaf chunk) để gộp vào bộ đề.",
+    )
     args = parser.parse_args(argv)
 
     chunks = load_jsonl(PROCESSED_DIR / "chunks_leaf.jsonl")
     qa = make_qa(chunks)[: args.qa]
+    if args.nl_file is not None:
+        qa = qa + load_nl(args.nl_file, chunks, qa)
+    finalize_qa(qa)
     calc = make_calc()
     qa_sha = write_jsonl(EVAL_DIR / "qa_eval.jsonl", qa)
     calc_sha = write_jsonl(EVAL_DIR / "calc_eval.jsonl", calc)

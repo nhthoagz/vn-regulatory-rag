@@ -31,12 +31,32 @@ def _article_key(gold_node_ids: list[str]) -> str | None:
     return f"{doc}:D{article}"
 
 
-def test_qa_200_items_unique_qid_question() -> None:
+def _nl() -> list[dict]:
+    path = EVAL_DIR / "nl_questions.jsonl"
+    return _load(path) if path.exists() else []
+
+
+def test_qa_items_unique_qid_question() -> None:
     qa = _qa()
-    assert len(qa) == 200
-    assert len({item["qid"] for item in qa}) == 200
-    assert len({item["question"] for item in qa}) == 200
+    expected = 200 + len(_nl())
+    assert len(qa) == expected
+    assert len({item["qid"] for item in qa}) == expected
+    assert len({item["question"] for item in qa}) == expected
     assert {item["split"] for item in qa} == {"dev", "test"}
+
+
+def test_nl_questions_included_with_author() -> None:
+    """Mọi câu NL đã soạn phải nằm trong bộ đề và giữ dấu vết author (SPEC §11, PLAN §7)."""
+    nl = _nl()
+    if not nl:
+        pytest.skip("không có eval/nl_questions.jsonl")
+    by_question = {item["question"]: item for item in _qa()}
+    for record in nl:
+        item = by_question.get(record["question"])
+        assert item is not None, f"câu NL thiếu trong qa_eval: {record['question']}"
+        assert item["type"] == "nl_qa"
+        assert item["gold_node_ids"] == record["gold_node_ids"]
+        assert item["author"] == record.get("author", "llm")
 
 
 def test_calc_30_items_unique_qid() -> None:

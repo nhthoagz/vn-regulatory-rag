@@ -34,7 +34,7 @@ rules:
 	$(RUN) python -m scripts.extract_rules
 
 golden:
-	$(RUN) python -m scripts.make_golden
+	$(RUN) python -m scripts.make_golden --nl-file eval/nl_questions.jsonl
 
 # Tune trên dev, chốt một lần trên test (SPEC §11).
 eval: eval-dev eval-test
