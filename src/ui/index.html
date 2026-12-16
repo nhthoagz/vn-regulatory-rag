@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vn-regulatory-rag — Bộ luật Lao động 2019</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#17202a; --muted:#5d6d7e; --accent:#1f6feb; --warn:#9a6700; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#121a26; color:#fff; padding:28px 20px 22px; }
+  header h1 { margin:0 0 6px; font-size:24px; }
+  header p { margin:0; color:#b8c4d4; max-width:860px; }
+  main { max-width:980px; margin:22px auto; padding:0 16px 60px; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .tab { border:1px solid #d0d7de; background:#fff; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:14px; }
+  .tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .card { background:var(--card); border:1px solid #e1e6ec; border-radius:12px; padding:18px; margin-bottom:14px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:8px 0 4px; }
+  input, select, textarea { width:100%; padding:10px; border:1px solid #cfd8e3; border-radius:8px; font-size:15px; font-family:inherit; background:#fff; }
+  button.primary { margin-top:12px; background:var(--accent); color:#fff; border:0; padding:10px 18px; border-radius:8px; font-size:15px; cursor:pointer; }
+  button.primary:disabled { opacity:.55; cursor:progress; }
+  .examples { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .chip { font-size:13px; background:#eef3fb; color:#174ea6; border:1px solid #cfe0fb; border-radius:999px; padding:6px 12px; cursor:pointer; }
+  .answer { white-space:pre-wrap; line-height:1.55; font-size:15px; }
+  .meta { margin-top:12px; font-size:13px; color:var(--muted); }
+  .badge { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; margin-right:6px; }
+  .badge.ok { background:#e6f4ea; color:#137333; }
+  .badge.warn { background:#fff4d6; color:var(--warn); }
+  .badge.bad { background:#fde8e8; color:var(--bad); }
+  ul.cites { margin:8px 0 0; padding-left:18px; font-size:13px; color:#334155; }
+  .hint { font-size:13px; color:var(--muted); }
+  .hidden { display:none; }
+  footer { max-width:980px; margin:0 auto; padding:0 16px 30px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>vn-regulatory-rag</h1>
+  <p>Hỏi đáp và tính toán trên Bộ luật Lao động 2019 (bản hợp nhất 18/VBHN-VPQH-2026, bổ sung bản gốc 45/2019/QH14 cho các Điều bị thiếu). Câu trả lời kèm trích dẫn kiểm chứng; ngoài phạm vi thì từ chối.</p>
+</header>
+<main>
+  <div class="tabs">
+    <button class="tab active" id="tab-qa" onclick="showTab('qa')">Hỏi đáp pháp luật</button>
+    <button class="tab" id="tab-calc" onclick="showTab('calc')">Tính lương & phép</button>
+  </div>
+
+  <section id="panel-qa">
+    <div class="card">
+      <label for="question">Câu hỏi</label>
+      <textarea id="question" rows="2" placeholder="Ví dụ: Điều 98 quy định mức lương làm thêm giờ thế nào?"></textarea>
+      <div class="examples">
+        <span class="chip" onclick="fillQ(this)">Điều 98 quy định mức lương làm thêm giờ thế nào?</span>
+        <span class="chip" onclick="fillQ(this)">Người lao động được nghỉ hằng năm bao nhiêu ngày?</span>
+        <span class="chip" onclick="fillQ(this)">Điều 76 quy định gì?</span>
+        <span class="chip" onclick="fillQ(this)">Mức phạt vi phạm giao thông khi vượt đèn đỏ là bao nhiêu?</span>
+      </div>
+      <button class="primary" id="askBtn" onclick="ask()">Hỏi</button>
+      <div class="hint" style="margin-top:8px">Hệ thống chạy BM25 + guard trích dẫn cục bộ, không gọi LLM trong bản demo này.</div>
+    </div>
+    <div class="card hidden" id="answerCard">
+      <div id="badges"></div>
+      <div class="answer" id="answerText"></div>
+      <ul class="cites" id="cites"></ul>
+      <div class="meta" id="answerMeta"></div>
+    </div>
+  </section>
+
+  <section id="panel-calc" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Lương làm thêm giờ (mức tối thiểu)</h3>
+      <label>Lương giờ (đồng)</label>
+      <input id="wage" type="number" min="1" value="50000">
+      <label>Số giờ làm thêm</label>
+      <input id="hours" type="number" min="0.5" step="0.5" value="4">
+      <label>Loại ngày</label>
+      <select id="kind">
+        <option value="weekday">Ngày thường (150%)</option>
+        <option value="weekend">Ngày nghỉ hằng tuần (200%)</option>
+        <option value="holiday">Ngày lễ, tết (300%)</option>
+        <option value="night">Ban đêm</option>
+      </select>
+      <button class="primary" onclick="calcOvertime()">Tính</button>
+      <div class="answer" id="otResult" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Nghỉ hằng năm</h3>
+      <label>Số năm làm việc</label>
+      <input id="years" type="number" min="0" max="60" value="5">
+      <button class="primary" onclick="calcLeave()">Tính</button>
+      <div class="answer" id="leaveResult" style="margin-top:12px"></div>
+    </div>
+  </section>
+</main>
+<footer>
+  Demo chạy cục bộ. Nguồn văn bản: Bộ luật Lao động 2019 và bản hợp nhất VBHN; không phải tư vấn pháp lý hay nguồn thay thế văn bản chính thức.
+</footer>
+<script>
+function showTab(name) {
+  for (const id of ['qa', 'calc']) {
+    document.getElementById('panel-' + id).classList.toggle('hidden', id !== name);
+    document.getElementById('tab-' + id).classList.toggle('active', id === name);
+  }
+}
+function fillQ(el) { document.getElementById('question').value = el.textContent; }
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+async function ask() {
+  const q = document.getElementById('question').value.trim();
+  if (q.length < 3) { return; }
+  const btn = document.getElementById('askBtn'); btn.disabled = true;
+  try {
+    const res = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question:q})});
+    const data = await res.json();
+    const card = document.getElementById('answerCard'); card.classList.remove('hidden');
+    document.getElementById('badges').innerHTML = '';
+    document.getElementById('cites').innerHTML = '';
+    if (res.status !== 200) { document.getElementById('answerText').textContent = 'Lỗi: ' + esc(data.detail || res.status); return; }
+    const badges = [];
+    badges.push(data.refused ? '<span class="badge bad">Từ chối</span>' : '<span class="badge ok">Đã trả lời</span>');
+    if (data.warnings && data.warnings.length) badges.push('<span class="badge warn">Có cảnh báo nguồn</span>');
+    if (data.violations && data.violations.length) badges.push('<span class="badge bad">Guard: ' + esc(data.violations.join('; ')) + '</span>');
+    document.getElementById('badges').innerHTML = badges.join(' ');
+    document.getElementById('answerText').textContent = data.answer;
+    document.getElementById('cites').innerHTML = (data.citations || []).map(c => '<li>' + esc(c) + '</li>').join('');
+    document.getElementById('answerMeta').textContent = 'intent: ' + data.intent + ' · node: ' + (data.node_ids || []).join(', ');
+  } catch (e) {
+    document.getElementById('answerCard').classList.remove('hidden');
+    document.getElementById('answerText').textContent = 'Không gọi được API: ' + e;
+  } finally { btn.disabled = false; }
+}
+async function calcOvertime() {
+  const payload = {hourly_wage: document.getElementById('wage').value, hours: document.getElementById('hours').value, kind: document.getElementById('kind').value};
+  const res = await fetch('/calc/overtime', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  const data = await res.json();
+  const el = document.getElementById('otResult');
+  if (!res.ok) { el.textContent = 'Lỗi: ' + (data.detail || res.status); return; }
+  el.textContent = 'Thành tiền (mức tối thiểu): ' + Number(data.amount).toLocaleString('vi-VN') + ' đồng\n' +
+    'Tỷ lệ: ' + data.rate_percent + '%\nCăn cứ: ' + data.source_node_id + '\nTrích: "' + data.evidence + '"';
+}
+async function calcLeave() {
+  const payload = {years_of_service: Number(document.getElementById('years').value)};
+  const res = await fetch('/calc/leave', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  const data = await res.json();
+  const el = document.getElementById('leaveResult');
+  if (!res.ok) { el.textContent = 'Lỗi: ' + (data.detail || res.status); return; }
+  el.textContent = 'Số ngày nghỉ hằng năm: ' + data.days + ' ngày (cơ sở ' + data.base_days + ' ngày)\nCăn cứ: ' + data.source_node_id;
+}
+document.getElementById('question').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(); });
+</script>
+</body>
+</html>

@@ -53,7 +53,7 @@ make lint && make leak
 uv run pytest -m "not realdata"           # nhanh, không cần PDF/model
 uv run pytest -m realdata                 # cần PDF đã OCR
 python -m scripts.parse_stats             # số ingest + bất biến node_id
-python -m scripts.eval --split all --coverage 0.85
+python -m scripts.eval --split all  # ngưỡng lấy từ config/thresholds.yaml
 ```
 
 ## 6. Giới hạn đã biết

@@ -1,13 +1,13 @@
-"""Test hiệu chỉnh ngưỡng OOS (T23): chọn ngưỡng đúng ràng buộc FPR, bảng chéo cộng đủ."""
+"""Test hiệu chỉnh ngưỡng OOS (T23): FPR tính trên câu qua guard, chọn theo joint sweep."""
 
 from __future__ import annotations
 
 from scripts.tune_oos import (
-    choose_threshold,
     crosstab,
-    margin_threshold,
-    refusal_curve,
-    select_threshold,
+    joint_curve,
+    pareto_frontier,
+    refusal_stats,
+    select_joint,
 )
 
 
@@ -23,36 +23,67 @@ def _record(
     }
 
 
-def test_refusal_curve_monotone_in_threshold() -> None:
+def test_refusal_stats_uses_guarded_answerable_denominator() -> None:
     records = [
-        _record(5.0, 0.9, oos=False, gold=True),
+        _record(5.0, 0.9, oos=False, no_article=False),
+        _record(5.0, 0.9, oos=False),
+        _record(0.5, 0.2, oos=False),
         _record(1.0, 0.9, oos=True),
-        _record(0.5, 0.2, oos=True),
     ]
-    rows = refusal_curve(records, coverage=0.0, thresholds=[0.0, 1.0, 6.0])
-    assert rows[0]["fpr"] == 0.0 and rows[0]["tpr"] == 0.0
-    assert rows[1]["tpr"] == 0.5
-    assert rows[2]["fpr"] == 1.0 and rows[2]["tpr"] == 1.0
+    row = refusal_stats(records, threshold=0.0, coverage=0.85)
+    assert row["answerable_guarded"] == 2
+    assert row["refused_answerable"] == 1
+    assert row["fpr"] == 0.5
+    assert row["tpr"] == 0.0
+    row = refusal_stats(records, threshold=1.5, coverage=0.85)
+    assert row["tpr"] == 1.0
+    assert row["refused_oos"] == 1
 
 
-def test_select_threshold_respects_max_fpr() -> None:
+def test_refusal_stats_fpr_is_zero_when_no_guarded_question() -> None:
+    records = [_record(5.0, 0.9, oos=False, no_article=False)]
+    row = refusal_stats(records, threshold=0.0, coverage=0.5)
+    assert row["answerable_guarded"] == 0
+    assert row["fpr"] == 0.0
+
+
+def test_joint_curve_and_frontier_drop_dominated_points() -> None:
+    records = [_record(10.0, 0.9, oos=False), _record(1.0, 0.9, oos=True)]
+    rows = joint_curve(records, thresholds=[0.0, 5.0, 20.0], coverages=[0.85])
+    assert len(rows) == 3
+    assert (rows[0]["fpr"], rows[0]["tpr"]) == (0.0, 0.0)
+    assert (rows[1]["fpr"], rows[1]["tpr"]) == (0.0, 1.0)
+    assert (rows[2]["fpr"], rows[2]["tpr"]) == (1.0, 1.0)
+    frontier = pareto_frontier(rows)
+    assert [(row["fpr"], row["tpr"]) for row in frontier] == [(0.0, 1.0)]
+
+
+def test_select_joint_prefers_highest_tpr_within_max_fpr() -> None:
     rows = [
-        {"threshold": 0.0, "fpr": 0.0, "tpr": 0.0},
-        {"threshold": 1.0, "fpr": 0.02, "tpr": 0.5},
-        {"threshold": 2.0, "fpr": 0.5, "tpr": 1.0},
+        {"threshold": 0.0, "coverage": 0.6, "fpr": 0.0, "tpr": 0.3, "answerable_guarded": 100},
+        {"threshold": 5.0, "coverage": 0.6, "fpr": 0.04, "tpr": 0.6, "answerable_guarded": 100},
+        {"threshold": 10.0, "coverage": 0.6, "fpr": 0.3, "tpr": 1.0, "answerable_guarded": 100},
     ]
-    chosen = select_threshold(rows, max_fpr=0.05)
-    assert chosen["threshold"] == 1.0
-    assert chosen["tpr"] == 0.5
+    best, strategy = select_joint(rows, max_fpr=0.05)
+    assert best["threshold"] == 5.0
+    assert strategy == "max_tpr_within_fpr"
 
 
-def test_select_threshold_falls_back_to_youden() -> None:
+def test_select_joint_uses_one_error_tolerance_on_small_sample() -> None:
     rows = [
-        {"threshold": 0.0, "fpr": 0.9, "tpr": 0.0},
-        {"threshold": 1.0, "fpr": 0.6, "tpr": 0.9},
+        {"threshold": 0.0, "coverage": 0.6, "fpr": 0.0, "tpr": 0.3, "answerable_guarded": 19},
+        {"threshold": 8.0, "coverage": 0.45, "fpr": 0.0526, "tpr": 0.667, "answerable_guarded": 19},
+        {
+            "threshold": 17.5,
+            "coverage": 0.35,
+            "fpr": 0.1579,
+            "tpr": 0.778,
+            "answerable_guarded": 19,
+        },
     ]
-    chosen = select_threshold(rows, max_fpr=0.05)
-    assert chosen["threshold"] == 1.0
+    best, strategy = select_joint(rows, max_fpr=0.05)
+    assert best["threshold"] == 8.0
+    assert strategy == "max_tpr_within_fpr_tolerance"
 
 
 def test_crosstab_counts_every_answerable_once() -> None:
@@ -65,44 +96,3 @@ def test_crosstab_counts_every_answerable_once() -> None:
     assert sum(table.values()) == 2
     assert table["gold_in_top1_answered"] == 1
     assert table["gold_missing_refused"] == 1
-
-
-def test_margin_threshold_midpoint_and_overlap() -> None:
-    records = [
-        _record(1.0, 0.9, oos=True),
-        _record(5.0, 0.9, oos=False),
-        _record(9.0, 0.5, oos=False),
-    ]
-    assert margin_threshold(records, coverage=0.85) == 3.0
-    overlap = [_record(5.0, 0.9, oos=True), _record(5.0, 0.9, oos=False)]
-    assert margin_threshold(overlap, coverage=0.85) is None
-
-
-def test_choose_keeps_default_when_table_cannot_separate() -> None:
-    # Câu trả lời được đều nêu "Điều N" (không qua guard điểm) và OOS bị coverage chặn:
-    # mọi ngưỡng cho cùng FPR=0/TPR=1 nên không có bằng chứng để đổi mặc định.
-    records = [
-        _record(5.0, 0.9, oos=False, no_article=False),
-        _record(1.0, 0.0, oos=True),
-    ]
-    table = refusal_curve(records, coverage=0.85, thresholds=[0.5, 1.5, 30.0])
-    chosen, strategy = choose_threshold(records, table, coverage=0.85)
-    assert strategy == "retained_default_no_separation"
-    assert chosen["threshold"] == 1.5
-
-
-def test_choose_uses_margin_midpoint_when_separated() -> None:
-    records = [_record(10.0, 0.9, oos=False), _record(2.0, 0.9, oos=True)]
-    table = refusal_curve(records, coverage=0.85, thresholds=[0.0, 1.0, 5.0, 20.0])
-    chosen, strategy = choose_threshold(records, table, coverage=0.85)
-    assert strategy == "margin_midpoint"
-    assert chosen["threshold"] == 6.0
-    assert chosen["fpr"] == 0.0 and chosen["tpr"] == 1.0
-
-
-def test_choose_falls_back_when_distributions_overlap() -> None:
-    records = [_record(5.0, 0.9, oos=False), _record(5.0, 0.9, oos=True)]
-    table = refusal_curve(records, coverage=0.85, thresholds=[0.0, 1.0, 6.0])
-    chosen, strategy = choose_threshold(records, table, coverage=0.85)
-    assert strategy == "max_tpr_within_fpr"
-    assert chosen["threshold"] == 0.0

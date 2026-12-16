@@ -17,77 +17,99 @@ from pathlib import Path
 
 from scripts.eval import load_jsonl, sha256_file
 from src.common.paths import CONFIG_DIR, EVAL_DIR, PROCESSED_DIR, REPO_ROOT, RESULTS_DIR
-from src.core.pipeline import ARTICLE_RE, DEFAULT_THRESHOLD
+from src.core.pipeline import ARTICLE_RE, DEFAULT_COVERAGE, DEFAULT_THRESHOLD
 from src.retrieval.bm25 import BM25Index
 
 THRESHOLDS_YAML = CONFIG_DIR / "thresholds.yaml"
 
 
-def refusal_curve(
-    records: list[dict], coverage: float, thresholds: list[float]
-) -> list[dict]:
-    """Với mỗi ngưỡng, tính FPR trên câu trả lời được và TPR trên câu ngoài phạm vi."""
-    rows: list[dict] = []
-    for threshold in thresholds:
-        refused_answerable = answerable = refused_oos = oos = 0
-        for record in records:
-            refused = record["no_article"] and (
-                record["score"] < threshold or record["coverage"] < coverage
-            )
-            if record["oos"]:
-                oos += 1
-                refused_oos += int(refused)
-            else:
-                answerable += 1
-                refused_answerable += int(refused)
-        rows.append(
-            {
-                "threshold": round(threshold, 4),
-                "fpr": round(refused_answerable / answerable, 4) if answerable else 0.0,
-                "tpr": round(refused_oos / oos, 4) if oos else 0.0,
-                "refused_answerable": refused_answerable,
-                "answerable": answerable,
-                "refused_oos": refused_oos,
-                "oos": oos,
-            }
+def refusal_stats(records: list[dict], threshold: float, coverage: float) -> dict[str, float | int]:
+    """FPR/TPR khi từ chối theo `score < threshold OR coverage < coverage`."""
+    refused_answerable = answerable_guarded = refused_oos = oos = 0
+    for record in records:
+        guarded = record["no_article"]
+        refused = guarded and (
+            record["score"] < threshold or record["coverage"] < coverage
         )
-    return rows
+        if record["oos"] and guarded:
+            oos += 1
+            refused_oos += int(refused)
+        elif not record["oos"] and guarded:
+            answerable_guarded += 1
+            refused_answerable += int(refused)
+    return {
+        "threshold": round(threshold, 4),
+        "coverage": round(coverage, 4),
+        "fpr": round(refused_answerable / answerable_guarded, 4) if answerable_guarded else 0.0,
+        "tpr": round(refused_oos / oos, 4) if oos else 0.0,
+        "refused_answerable": refused_answerable,
+        "answerable_guarded": answerable_guarded,
+        "oos": oos,
+        "refused_oos": refused_oos,
+    }
 
 
-def select_threshold(rows: list[dict], max_fpr: float = 0.05) -> dict:
-    """Chọn ngưỡng có TPR cao nhất trong giới hạn FPR; nếu không đạt thì tối đa Youden J.
+def joint_curve(
+    records: list[dict], thresholds: list[float], coverages: list[float]
+) -> list[dict]:
+    """Duyệt đồng thời ngưỡng raw-score và ngưỡng coverage.
 
-    Ưu tiên ngưỡng *nhỏ* trong nhóm cùng TPR để giữ biên an toàn cho câu trả lời được.
+    Guard thực tế là `score < thr OR coverage < cov`, nên hai tham số phải hiệu chỉnh
+    cùng nhau; duyệt riêng từng trục sẽ chọn ra cấu hình từ chối nhầm câu ngôn ngữ tự
+    nhiên (xem `results/oos_thresholds.json` lần chạy 2026-11-29).
     """
-    within = [row for row in rows if row["fpr"] <= max_fpr]
-    if within:
-        return max(within, key=lambda row: (row["tpr"], -row["fpr"], -row["threshold"]))
-    return max(rows, key=lambda row: (row["tpr"] - row["fpr"], -row["fpr"], -row["threshold"]))
+    return [
+        refusal_stats(records, threshold, coverage)
+        for coverage in coverages
+        for threshold in thresholds
+    ]
 
 
-def margin_threshold(records: list[dict], coverage: float) -> float | None:
-    """Trung điểm khoảng trống giữa max(score OOS) và min(score câu trả lời được).
+def pareto_frontier(rows: list[dict]) -> list[dict]:
+    """Giữ các cấu hình không bị trội (TPR cao hơn, FPR không cao hơn).
 
-    Chọn trung điểm thay vì sát biên để ngưỡng không overfit sang test; trả None nếu hai
-    phân bố chồng lấp (không tách được bằng raw score).
+    Bảng đầy đủ rất lớn; chỉ phần biên này là bằng chứng cần lưu kèm artifact.
     """
-    answerable = [
-        record["score"]
-        for record in records
-        if not record["oos"] and record["no_article"] and record["coverage"] >= coverage
-    ]
-    # Chỉ câu OOS mà coverage KHÔNG chặn được mới cần ngưỡng raw-score gánh.
-    oos = [
-        record["score"]
-        for record in records
-        if record["oos"] and record["no_article"] and record["coverage"] >= coverage
-    ]
-    if not answerable or not oos:
-        return None
-    lowest_answerable, highest_oos = min(answerable), max(oos)
-    if highest_oos >= lowest_answerable:
-        return None
-    return round((lowest_answerable + highest_oos) / 2, 4)
+    ordered = sorted(rows, key=lambda row: (row["fpr"], -row["tpr"], row["coverage"]))
+    frontier: list[dict] = []
+    best_tpr = -1.0
+    for row in ordered:
+        if row["tpr"] > best_tpr:
+            frontier.append(row)
+            best_tpr = row["tpr"]
+    return frontier
+
+
+def select_joint(
+    rows: list[dict], max_fpr: float = 0.05, tolerance_errors: int = 1
+) -> tuple[dict, str]:
+    """Chọn cấu hình TPR cao nhất với FPR trong mục tiêu, có dung sai liên tục.
+
+    Cỡ mẫu nhỏ (vài chục câu dev đi qua guard) nên bước nhảy nhỏ nhất của FPR là
+    1/n, thường lớn hơn 0.05. Dung sai `tolerance_errors` câu cho phép ngưỡng không
+    bị ép về 0 lỗi (khi đó TPR sụp gần bằng 0). `strategy` ghi rõ có phải dùng dung
+    sai hay không để tài liệu báo đúng FPR quan sát được.
+    """
+    tolerance: list[dict] = []
+    for row in rows:
+        guarded = row["answerable_guarded"]
+        allowed = max_fpr + (tolerance_errors / guarded if guarded else 0.0)
+        if row["fpr"] <= allowed:
+            tolerance.append(row)
+    pool = tolerance or rows
+    best = max(
+        pool,
+        key=lambda row: (
+            row["tpr"],
+            -row["fpr"],
+            -row["coverage"],
+            -row["threshold"],
+        ),
+    )
+    strategy = "max_tpr_within_fpr" if best["fpr"] <= max_fpr else "max_tpr_within_fpr_tolerance"
+    return best, strategy
+
+
 def crosstab(records: list[dict], threshold: float, coverage: float) -> dict[str, int]:
     """Bảng chéo trên câu trả lời được: gold có ở top-1 không × hệ có từ chối không."""
     table = {
@@ -107,33 +129,15 @@ def crosstab(records: list[dict], threshold: float, coverage: float) -> dict[str
     return table
 
 
-def choose_threshold(
-    records: list[dict],
-    table: list[dict],
-    coverage: float,
-    max_fpr: float = 0.05,
-    default: float = DEFAULT_THRESHOLD,
-) -> tuple[dict, str]:
-    """Chọn ngưỡng + tên chiến lược, tách khỏi I/O để test được.
-
-    Nếu bảng không phân tách được (mọi ngưỡng cho cùng FPR/TPR) thì giữ mặc định tài liệu
-    thay vì "hiệu chỉnh" thành một giá trị không có bằng chứng.
-    """
-    separable = len({(row["fpr"], row["tpr"]) for row in table}) > 1
-    if not separable:
-        return refusal_curve(records, coverage, [default])[0], "retained_default_no_separation"
-    margin = margin_threshold(records, coverage)
-    if margin is not None:
-        return refusal_curve(records, coverage, [margin])[0], "margin_midpoint"
-    return select_threshold(table, max_fpr), "max_tpr_within_fpr"
-
-
-def update_thresholds_yaml(threshold: float, report_ref: str) -> str:
+def update_thresholds_yaml(threshold: float, coverage: float, report_ref: str) -> str:
     """Cập nhật ngưỡng đã hiệu chỉnh, giữ nguyên comment của file."""
     text = THRESHOLDS_YAML.read_text(encoding="utf-8")
     text = re.sub(r"^calibrated:.*$", "calibrated: true", text, count=1, flags=re.M)
     text = re.sub(
         r"^bm25_min_score:.*$", f"bm25_min_score: {threshold}", text, count=1, flags=re.M
+    )
+    text = re.sub(
+        r"^bm25_min_coverage:.*$", f"bm25_min_coverage: {coverage}", text, count=1, flags=re.M
     )
     text = re.sub(
         r"^calibration_run:.*$", f"calibration_run: {report_ref}", text, count=1, flags=re.M
@@ -150,7 +154,7 @@ def update_thresholds_yaml(threshold: float, report_ref: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("dev", "test", "all"), default="dev")
-    parser.add_argument("--coverage", type=float, default=0.85)
+    parser.add_argument("--coverage", type=float, default=None)
     parser.add_argument("--report", type=Path, default=RESULTS_DIR / "oos_thresholds.json")
     parser.add_argument("--max-fpr", type=float, default=0.05)
     parser.add_argument("--no-write-config", action="store_true")
@@ -185,22 +189,23 @@ def main(argv: list[str] | None = None) -> int:
             }
         )
 
-    thresholds = sorted({record["score"] for record in records} | {0.0, DEFAULT_THRESHOLD})
-    table = refusal_curve(records, args.coverage, thresholds)
-
-    chosen, strategy = choose_threshold(records, table, args.coverage, args.max_fpr)
-    separable = strategy != "retained_default_no_separation"
-    prior = next((row for row in table if row["threshold"] == round(DEFAULT_THRESHOLD, 4)), None)
+    score_grid = sorted(
+        {round(record["score"] * 2) / 2 for record in records} | {0.0, DEFAULT_THRESHOLD}
+    )
+    coverage_grid = [round(step / 100, 2) for step in range(20, 91, 5)]
+    frontier = pareto_frontier(joint_curve(records, score_grid, coverage_grid))
+    chosen, strategy = select_joint(frontier, args.max_fpr)
+    prior = refusal_stats(records, DEFAULT_THRESHOLD, DEFAULT_COVERAGE)
 
     answerable_scores = sorted(
         record["score"]
         for record in records
-        if not record["oos"] and record["no_article"] and record["coverage"] >= args.coverage
+        if not record["oos"] and record["no_article"] and record["coverage"] >= chosen["coverage"]
     )
     oos_scores = sorted(
         record["score"]
         for record in records
-        if record["oos"] and record["no_article"] and record["coverage"] >= args.coverage
+        if record["oos"] and record["no_article"] and record["coverage"] >= chosen["coverage"]
     )
     score_stats = {
         "answerable_n": len(answerable_scores),
@@ -215,40 +220,36 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "split": args.split,
-        "coverage_threshold": args.coverage,
         "max_fpr": args.max_fpr,
         "items": len(items),
         "qa_sha256": sha256_file(EVAL_DIR / "qa_eval.jsonl"),
         "chunks_sha256": sha256_file(PROCESSED_DIR / "chunks_leaf.jsonl"),
-        "prior_threshold": DEFAULT_THRESHOLD,
-        "prior_row": prior,
+        "prior": prior,
         "chosen_strategy": strategy,
-        "separable": separable,
+        "gate_met": chosen["fpr"] <= args.max_fpr,
         "chosen": chosen,
         "score_stats": score_stats,
         "chosen_threshold": chosen["threshold"],
-        "crosstab": crosstab(records, chosen["threshold"], args.coverage),
+        "chosen_coverage": chosen["coverage"],
+        "crosstab": crosstab(records, chosen["threshold"], chosen["coverage"]),
         "dense_min_cosine": None,
         "note": "Chi hieu chinh BM25 (pipeline bm25-only); dense/rerank de null.",
-        "caveat": (
-            "Gold dev hien tai: moi cau tra loi duoc deu neu 'Dieu N' nen di nhanh article "
-            "va khong qua guard diem; vi vay FPR do bang raw-score khong co y nghia. "
-            "Can bo sung cau hoi ngon ngu tu nhien (khong neu so Dieu) de do FPR that."
-        ),
-        "table": table,
+        "frontier": frontier,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    print(f"chon nguong: {chosen}")
+    print(f"chon cau hinh: {chosen}")
     print(f"crosstab: {report['crosstab']}")
-    print(f"prior {DEFAULT_THRESHOLD}: {prior}")
+    print(f"prior {DEFAULT_THRESHOLD}/{DEFAULT_COVERAGE}: {prior}")
     print(f"report: {args.report.resolve().relative_to(REPO_ROOT.resolve()).as_posix()}")
 
     if not args.no_write_config:
         ref = args.report.resolve().relative_to(REPO_ROOT.resolve()).as_posix()
-        update_thresholds_yaml(chosen["threshold"], f"{ref}@{report['generated_at']}")
+        update_thresholds_yaml(
+            chosen["threshold"], chosen["coverage"], f"{ref}@{report['generated_at']}"
+        )
         print(f"da cap nhat {THRESHOLDS_YAML.relative_to(REPO_ROOT)}")
     return 0
 

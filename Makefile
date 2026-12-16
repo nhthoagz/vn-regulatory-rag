@@ -40,10 +40,10 @@ golden:
 eval: eval-dev eval-test
 
 eval-dev:
-	$(RUN) python -m scripts.eval --split dev --coverage 0.85 --report results/eval_dev.json
+	$(RUN) python -m scripts.eval --split dev --report results/eval_dev.json
 
 eval-test:
-	$(RUN) python -m scripts.eval --split test --coverage 0.85 --report results/eval_test.json
+	$(RUN) python -m scripts.eval --split test --report results/eval_test.json
 
 fetch-models:
 	$(RUN) python -m scripts.fetch_models

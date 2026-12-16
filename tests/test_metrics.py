@@ -7,6 +7,7 @@ import math
 import pytest
 
 from src.evaluation.metrics import (
+    answers_gold,
     bootstrap_ci,
     dcg,
     mrr_at_k,
@@ -15,6 +16,15 @@ from src.evaluation.metrics import (
     precision_at_k,
     recall_at_k,
 )
+
+
+def test_answer_gold_accepts_more_specific_citation_only() -> None:
+    assert answers_gold({"DOC:D12"}, {"DOC:D12.K1.a"})
+    assert answers_gold({"DOC:D12.K1"}, {"DOC:D12.K1.a"})
+    assert answers_gold({"DOC:D12.K1"}, {"DOC:D12.K1"})
+    assert not answers_gold({"DOC:D12"}, {"DOC:D120.K1"})
+    assert not answers_gold({"DOC:D12.K1.a"}, {"DOC:D12.K1"})
+    assert not answers_gold({"DOC:D12"}, {"OTHER:D12.K1"})
 
 
 def test_dcg_and_ndcg_perfect_and_empty() -> None:

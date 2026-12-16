@@ -11,6 +11,23 @@ import random
 from collections.abc import Iterable, Sequence
 
 
+def node_id_matches(gold_id: str, cited_id: str) -> bool:
+    """Hai node_id có cùng "họ" không: trùng nhau, hoặc node này là tổ tiên của node kia.
+
+    Câu hỏi có gold ở mức Điều mà hệ trích Khoản 2 của chính Điều đó vẫn là trả lời đúng
+    (SPEC §7 cho phép trích ở mức chi tiết hơn). So sánh bằng tiền tố kèm dấu `.` để
+    `D12` không khớp nhầm `D120`.
+    """
+    return gold_id == cited_id or cited_id.startswith(gold_id + ".")
+
+
+def answers_gold(gold_ids: Iterable[str], cited_ids: Iterable[str]) -> bool:
+    """Câu trả lời có trích đúng node gold (hoặc con/cháu của gold) không."""
+    gold = list(gold_ids)
+    cited = list(cited_ids)
+    return any(node_id_matches(g, c) for g in gold for c in cited)
+
+
 def dcg(relevances: Sequence[int]) -> float:
     """Discounted Cumulative Gain với gain nhị phân."""
     return sum(rel / math.log2(index + 2) for index, rel in enumerate(relevances))

@@ -27,6 +27,23 @@ SENTENCE_END = re.compile(r"(?<=[.;:])\s+")
 MAX_QUOTE_CHARS = 420
 DEFAULT_THRESHOLD = 1.5
 DEFAULT_COVERAGE = 0.5
+
+
+def calibrated_refusal_params() -> tuple[float, float]:
+    """Ngưỡng từ chối lấy từ `config/thresholds.yaml` (một nguồn duy nhất).
+
+    `scripts/tune_oos.py` ghi hai giá trị này; pipeline, API, UI và eval đều đọc lại từ
+    đây để không còn cảnh coverage 0.85 trong eval mà 0.5 trong runtime.
+    Chưa hiệu chỉnh thì dùng mặc định có ghi rõ nguồn trong `threshold_source`.
+    """
+    from src.common.config import load_settings
+
+    cfg = load_settings().thresholds
+    threshold = DEFAULT_THRESHOLD if cfg.bm25_min_score is None else float(cfg.bm25_min_score)
+    coverage = DEFAULT_COVERAGE if cfg.bm25_min_coverage is None else float(cfg.bm25_min_coverage)
+    return threshold, coverage
+
+
 REFUSAL_TEXT = (
     "Không tìm thấy căn cứ trong phạm vi hai văn bản Bộ luật Lao động đang được index. "
     "Tôi không trả lời ngoài phạm vi này."
@@ -114,19 +131,22 @@ class Pipeline:
         nodes_path: Path,
         fallback_path: Path,
         default_doc_id: str = "18-VBHN-VPQH-2026",
-        threshold: float = DEFAULT_THRESHOLD,
-        coverage_threshold: float = DEFAULT_COVERAGE,
+        threshold: float | None = None,
+        coverage_threshold: float | None = None,
         mode: str = "bm25",
         dense_model: str | None = None,
     ) -> None:
+        calibrated_threshold, calibrated_coverage = calibrated_refusal_params()
         self.chunks = load_jsonl(chunks_path)
         self.chunks_path = chunks_path
         self.nodes = {node["node_id"]: node for node in load_jsonl(nodes_path)}
         self.fallback = json.loads(fallback_path.read_text(encoding="utf-8"))
         self.rules = tools.load_rules()
         self.default_doc_id = default_doc_id
-        self.threshold = threshold
-        self.coverage_threshold = coverage_threshold
+        self.threshold = calibrated_threshold if threshold is None else threshold
+        self.coverage_threshold = (
+            calibrated_coverage if coverage_threshold is None else coverage_threshold
+        )
         self.index = BM25Index().fit([chunk["text"] for chunk in self.chunks])
         self.mode = mode
         self.hybrid = self._build_hybrid(mode, dense_model)

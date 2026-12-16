@@ -162,14 +162,28 @@ class ThresholdsConfig(BaseModel):
 
     calibrated: bool = False
     bm25_min_score: float | None = None
+    bm25_min_coverage: float | None = None
     dense_min_cosine: float | None = None
+
+    @field_validator("bm25_min_coverage")
+    @classmethod
+    def _coverage_in_range(cls, value: float | None) -> float | None:
+        if value is not None and not 0.0 <= value <= 1.0:
+            raise ValueError(f"bm25_min_coverage phải nằm trong [0, 1], nhận {value}")
+        return value
+
     rerank_min_logit: float | None = None
     margin_ratio: float | None = None
     calibration_run: str | None = None
 
     @model_validator(mode="after")
     def _calibrated_means_filled(self) -> ThresholdsConfig:
-        if self.calibrated and self.dense_min_cosine is None and self.bm25_min_score is None:
+        if (
+            self.calibrated
+            and self.dense_min_cosine is None
+            and self.bm25_min_score is None
+            and self.bm25_min_coverage is None
+        ):
             raise ValueError("calibrated=true nhưng không có ngưỡng nào được điền")
         return self
 

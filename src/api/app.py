@@ -7,10 +7,11 @@ from decimal import Decimal
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from src.common.config import load_settings
-from src.common.paths import INDEX_DIR, PROCESSED_DIR
+from src.common.paths import INDEX_DIR, PROCESSED_DIR, REPO_ROOT
 from src.core import tools
 from src.core.llm import load_env
 from src.core.pipeline import Pipeline
@@ -58,6 +59,12 @@ def get_pipeline(mode: str = "bm25") -> Pipeline:
         mode=mode,
         dense_model=os.environ.get("DENSE_MODEL", "bge-m3"),
     )
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    """Trang demo tương tác (HTML tĩnh + gọi API cùng origin, không cần dịch vụ ngoài)."""
+    return (REPO_ROOT / "src" / "ui" / "index.html").read_text(encoding="utf-8")
 
 
 @app.get("/health")

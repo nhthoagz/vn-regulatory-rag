@@ -17,7 +17,7 @@ from typing import Any
 from src.common.config import load_settings
 from src.common.paths import EVAL_DIR, INDEX_DIR, PROCESSED_DIR, REPO_ROOT, RESULTS_DIR
 from src.core.pipeline import DEFAULT_THRESHOLD, Pipeline
-from src.evaluation.metrics import bootstrap_ci, ndcg_at_k
+from src.evaluation.metrics import answers_gold, bootstrap_ci, ndcg_at_k
 from src.retrieval.bm25 import BM25Index
 
 DEFAULT_DOC = "18-VBHN-VPQH-2026"
@@ -87,8 +87,8 @@ def evaluate_answers(
     qa: list[dict],
     calc: list[dict],
     split: str,
-    coverage: float = 0.5,
-    threshold: float = DEFAULT_THRESHOLD,
+    coverage: float | None = None,
+    threshold: float | None = None,
 ) -> dict[str, Any]:
     """Chạy pipeline trên bộ đề: độ chính xác theo loại, vi phạm guard, độ đúng của calc."""
     pipeline = Pipeline(
@@ -122,7 +122,7 @@ def evaluate_answers(
         if item.get("expect_refusal"):
             bucket["correct"] += int(answer.refused)
             continue
-        cited = bool(gold.intersection(answer.node_ids))
+        cited = answers_gold(gold, answer.node_ids)
         bucket["gold_cited"] += int(cited)
         if item.get("expect_warning"):
             bucket["correct"] += int(bool(answer.warnings) and cited)
@@ -161,7 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, default=RESULTS_DIR / "eval_report.json")
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
     parser.add_argument(
-        "--coverage", type=float, default=0.5, help="ngưỡng IDF coverage để từ chối"
+        "--coverage",
+        type=float,
+        default=None,
+        help="ngưỡng IDF coverage; mặc định lấy từ config/thresholds.yaml",
     )
     parser.add_argument(
         "--threshold",
@@ -171,17 +174,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    settings = load_settings()
     threshold = args.threshold
     if threshold is None:
-        calibrated = load_settings().thresholds.bm25_min_score
+        calibrated = settings.thresholds.bm25_min_score
         threshold = calibrated if calibrated is not None else DEFAULT_THRESHOLD
+    coverage = args.coverage
+    if coverage is None:
+        configured = settings.thresholds.bm25_min_coverage
+        coverage = configured if configured is not None else 0.5
 
     qa_path = EVAL_DIR / "qa_eval.jsonl"
     calc_path = EVAL_DIR / "calc_eval.jsonl"
     qa = load_jsonl(qa_path)
     calc = load_jsonl(calc_path)
     retrieval = [evaluate_retrieval(tier, qa, args.split) for tier in TIERS]
-    answers = evaluate_answers(qa, calc, args.split, coverage=args.coverage, threshold=threshold)
+    answers = evaluate_answers(qa, calc, args.split, coverage=coverage, threshold=threshold)
 
     report = {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -198,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             "dense": "disabled",
             "reranker": "disabled",
             "llm": "disabled",
-            "coverage_threshold": args.coverage,
+            "coverage_threshold": coverage,
             "bm25_min_score": threshold,
         },
     }
