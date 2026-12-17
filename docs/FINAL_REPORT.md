@@ -56,6 +56,25 @@ test P@5 0.1181, R@10 0.4711, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 c
 Dev cho thấy fusion linear tốt hơn có ý nghĩa; test chỉ dương nhẹ, không có ý nghĩa thống kê. Vì vậy
 serving mặc định vẫn BM25 (không cần tải model khi demo/Space); mode linear/dense/rrf dùng qua `/ask`.
 
+## 3c. Triển khai công khai (2026-12-17)
+
+**Demo đang chạy: https://vn-regulatory-rag.onrender.com/** (Render free web service, Docker).
+Trang tổng quan tĩnh: https://ruhua2305-vn-regulatory-rag.static.hf.space/
+
+- HF từ chối Docker Space trên gói free (`402 Payment Required`), nên chọn Render Free Web Service
+  (750 giờ/tháng, ngủ sau ~15 phút, 512 MB RAM).
+- Image không chứa văn bản luật: `scripts/render_bootstrap.py` tải artifact từ HF Dataset private
+  `ruhua2305/vn-regulatory-rag-data` lúc container khởi động (secret `HF_TOKEN`, `DATA_REPO_ID`).
+- Đo trên URL công khai (2 lần lặp, kết quả giống nhau):
+  `GET /health` → `{chunks:1603, nodes:2175, rules:13}` HTTP 200;
+  `POST /ask` trả lời kèm trích dẫn; `POST /calc/overtime` (50000 × 4h × 300%) → 600000
+  với evidence nguyên văn từ `18-VBHN-VPQH-2026:D98.K1.c`.
+- Tái triển khai: `make deploy-render` (Render API, idempotent); trạng thái: `make render-status`.
+
+Lỗi đã gặp và cách sửa trong quá trình deploy: thiếu `httpx` (import của LLM client) làm app crash
+lúc boot → thêm vào `Dockerfile.render`; Render trả `400` khi repo URL không fetch được → repo phải
+public và truyền URL không có hậu tố `.git`.
+
 ## 4. Giới hạn (không tô hồng)
 
 - **OOS không khái quát sang test**: dev 0.571 → test 0.0. 6 câu OOS test có coverage 0.41–0.73,
