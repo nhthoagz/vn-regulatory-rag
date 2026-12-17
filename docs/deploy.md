@@ -76,3 +76,44 @@ Artifact luật (`data/processed`, `data/index/fallback_map.json`, `rules`) nằ
   Docker với `bootstrap.py` tải artifact lúc khởi động, secret `HF_TOKEN`, biến `DATA_REPO_ID`).
 - Kiểm tra rò rỉ: `space_manifest()` đi qua `scripts.check_leak.violations`; test ở
   `tests/test_deploy_space.py` chặn dữ liệu luật lọt vào gói Space.
+
+## 8. Triển khai Render (miễn phí, đang chạy)
+
+**Đang chạy: https://vn-regulatory-rag.onrender.com/** (Render free web service, Docker runtime).
+
+Lý do chọn Render: Hugging Face từ chối Docker Space trên gói free (`402 Payment Required` —
+account `ruhua2305` không có PRO), trong khi Render Free Web Service miễn phí với 750 giờ/tháng,
+ngủ sau ~15 phút không có traffic (request đầu tiên ~50 s), 512 MB RAM, build từ Dockerfile
+trong repo public không cần GitHub App.
+
+### Kiến trúc triển khai
+
+```
+GitHub (public, không có luật)  →  Render Docker build (Dockerfile.render)
+                                        ↓ runtime, mỗi lần boot
+                              HF Dataset private (data/processed, data/index/fallback_map.json, rules)
+                                        ↓ scripts/render_bootstrap.py (snapshot_download)
+                              uvicorn src.api.app:app  →  /  /health  /ask  /calc/*
+```
+
+- `Dockerfile.render`: chỉ COPY `src`, `config`, `scripts`; `pip install` fastapi/uvicorn/pyyaml/
+pydantic/python-dotenv/httpx/huggingface_hub; CMD `python scripts/render_bootstrap.py`.
+- `scripts/render_bootstrap.py`: `snapshot_download(allow_patterns=[...])` từ `DATA_REPO_ID`
+rồi `exec uvicorn` với `PORT` (10000).
+- `scripts/deploy_render.py`: gọi Render API (`/owners`, `/services`, `PUT /services/{id}/env-vars`,
+`POST /services/{id}/deploys`), đặt `HF_TOKEN` + `DATA_REPO_ID`, chờ `/health` 200 rồi smoke `/ask`.
+
+### Lệnh
+
+```bash
+source scripts/env.sh
+make deploy-render            # tạo/cập nhật service + env var + deploy + smoke test
+make render-status            # in JSON trạng thái service
+uv run python -m scripts.deploy_render --dry-run   # xem payload
+```
+
+### Giới hạn của bản free
+
+- Ngủ sau ~15 phút rảnh → request đầu chậm ~50 s (ghi rõ trong README để người xem CV không bất ngờ).
+- 512 MB RAM: đủ cho BM25 thuần (không nạp torch/dense). Mode dense/linear cần RAM lớn hơn.
+- Secrets chỉ đặt trên Render (`HF_TOKEN`, `DATA_REPO_ID`); `.env` local không commit.

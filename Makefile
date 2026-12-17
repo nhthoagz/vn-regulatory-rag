@@ -6,7 +6,7 @@ UV ?= uv
 RUN ?= $(UV) run --frozen
 T ?=
 
-.PHONY: dirs setup lint leak parse-stats build rules golden eval eval-dev eval-test fetch-models ablate ablate-test ablate-header oos serve test t check ocr ocr-force ocr-best ocr-metrics deploy-space
+.PHONY: dirs setup lint leak parse-stats build rules golden eval eval-dev eval-test fetch-models ablate ablate-test ablate-header oos serve test t check ocr ocr-force ocr-best ocr-metrics deploy-space deploy-render
 
 OCR_JOBS ?= 4
 TESSDATA_BEST ?= $(HOME)/.local/share/tessdata_best
@@ -89,3 +89,9 @@ ocr-metrics:
 
 deploy-space:
 	$(RUN) python -m scripts.deploy_space --private
+
+deploy-render:
+	$(RUN) python -m scripts.deploy_render
+
+render-status:
+	$(RUN) python -m scripts.deploy_render --status

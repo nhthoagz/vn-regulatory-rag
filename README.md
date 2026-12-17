@@ -52,13 +52,19 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
   **OOS không khái quát sang test** (dev 0.571 → test 0.0; 6 câu OOS test đều có coverage cao chồng lấn câu
   trả lời được); `nl_qa` 0.72–0.77. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
 
-## Triển khai
+## Demo công khai
 
-- Trang tổng quan công khai (Static Space, không chứa văn bản luật):
+**https://vn-regulatory-rag.onrender.com/** — API + trang hỏi đáp, chạy miễn phí trên Render
+(free web service, Docker; ngủ sau ~15 phút không có request, request đầu tiên chậm ~50 s).
+
+- `GET /health` → `{"status":"ok","chunks":1603,"nodes":2175,"rules":13}`
+- `POST /ask` · `POST /calc/overtime` · `POST /calc/leave` · `GET /` (trang demo).
+- Trang tổng quan tĩnh (Hugging Face Static Space):
   https://ruhua2305-vn-regulatory-rag.static.hf.space/
-- Artifact luật nằm trong HF Dataset **private** `ruhua2305/vn-regulatory-rag-data`.
-- Docker Space (API đầy đủ) chưa tạo được: Hugging Face trả `402` — cpu-basic Docker Spaces yêu cầu gói PRO.
-  Gói triển khai đã sẵn sàng (`space/`, `scripts/deploy_space.py --private`); xem `docs/deploy.md` §7.
+- Văn bản luật **không** nằm trong repo/image: lúc container khởi động,
+  `scripts/render_bootstrap.py` tải artifact từ HF Dataset private `ruhua2305/vn-regulatory-rag-data`
+  bằng secret `HF_TOKEN` (`DATA_REPO_ID`).
+- Triển khai lại: `make deploy-render` (Render API) · chi tiết: `docs/deploy.md` §7–8.
 
 ## Chạy kiểm tra
 
