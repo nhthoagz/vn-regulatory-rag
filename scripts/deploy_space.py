@@ -6,7 +6,8 @@ secret HF_TOKEN. Cần token có quyền write (token read hiện tại sẽ nh�
 
 Ví dụ:
     python -m scripts.deploy_space --dry-run
-    python -m scripts.deploy_space --private
+    python -m scripts.deploy_space --static      # trang tổng quan (free)
+    python -m scripts.deploy_space --private     # Docker Space (cần HF PRO)
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ SPACE_SINGLE = {
     "space/Dockerfile": "Dockerfile",
     "space/bootstrap.py": "bootstrap.py",
 }
+STATIC_DIR = "space/static"
 
 
 def _walk(rel_dir: str) -> list[str]:
@@ -44,6 +46,16 @@ def space_manifest() -> list[tuple[str, str]]:
         for rel in _walk(root):
             pairs.append((rel, rel))
     return pairs
+
+
+def static_manifest() -> list[tuple[str, str]]:
+    """Trang tổng quan tĩnh (HTML + README) — không chứa văn bản luật."""
+    base = REPO_ROOT / STATIC_DIR
+    return [
+        (p.relative_to(REPO_ROOT).as_posix(), p.name)
+        for p in sorted(base.iterdir())
+        if p.is_file()
+    ]
 
 
 def dataset_manifest() -> list[tuple[str, str]]:
@@ -112,11 +124,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     space = space_manifest()
+    static = static_manifest()
     dataset = dataset_manifest()
     validate(space, dataset)
     if args.dry_run:
         print(f"space files ({len(space)}):")
         for _, dst in space:
+            print("  ", dst)
+        print(f"static files ({len(static)}):")
+        for _, dst in static:
             print("  ", dst)
         print(f"dataset files ({len(dataset)}):")
         for _, dst in dataset:
@@ -135,23 +151,16 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         api.create_repo(repo_id=data_repo, repo_type="dataset", private=True, exist_ok=True)
-        api.create_repo(
-            repo_id=space_repo,
-            repo_type="space",
-            space_sdk="docker",
-            private=args.private,
-            exist_ok=True,
-        )
     except Exception as error:  # pragma: no cover - phụ thuộc quyền token
         raise SystemExit(
-            "Token không đủ quyền write để tạo repo (token read sẽ nhận 403). "
+            "Token không đủ quyền write để tạo dataset (token read nhận 403). "
             f"Chi tiết: {error}"
         ) from error
 
-    with __import__("tempfile").TemporaryDirectory() as tmp:
-        space_dir = Path(tmp) / "space"
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
         data_dir = Path(tmp) / "data"
-        stage(space, space_dir)
         stage(dataset, data_dir)
         api.upload_folder(
             folder_path=str(data_dir),
@@ -159,16 +168,47 @@ def main(argv: list[str] | None = None) -> int:
             repo_type="dataset",
             commit_message="chore(data): upload processed law artifacts",
         )
+        print(f"dataset: https://huggingface.co/datasets/{data_repo}")
+
+        if args.static:
+            api.create_repo(
+                repo_id=space_repo, repo_type="space", space_sdk="static", exist_ok=True
+            )
+            static_dir = Path(tmp) / "static"
+            stage(static, static_dir)
+            api.upload_folder(
+                folder_path=str(static_dir),
+                repo_id=space_repo,
+                repo_type="space",
+                commit_message="feat(space): static project overview",
+            )
+            print(f"space (static): https://huggingface.co/spaces/{space_repo}")
+            return 0
+
+        space_dir = Path(tmp) / "space"
+        stage(space, space_dir)
+        try:
+            api.create_repo(
+                repo_id=space_repo,
+                repo_type="space",
+                space_sdk="docker",
+                private=args.private,
+                exist_ok=True,
+            )
+        except Exception as error:  # pragma: no cover - phụ thuộc tài khoản
+            raise SystemExit(
+                "Không tạo được Docker Space (HF hiện yêu cầu gói PRO cho cpu-basic → 402). "
+                "Dùng `--static` cho trang tổng quan miễn phí. "
+                f"Chi tiết: {error}"
+            ) from error
         api.upload_folder(
             folder_path=str(space_dir),
             repo_id=space_repo,
             repo_type="space",
             commit_message="feat(space): regulatory RAG demo (FastAPI + HTML)",
         )
-
-    api.add_space_secret(repo_id=space_repo, key="HF_TOKEN", value=token)
-    api.add_space_variable(repo_id=space_repo, key="DATA_REPO_ID", value=data_repo)
-    print(f"dataset: https://huggingface.co/datasets/{data_repo}")
+        api.add_space_secret(repo_id=space_repo, key="HF_TOKEN", value=token)
+        api.add_space_variable(repo_id=space_repo, key="DATA_REPO_ID", value=data_repo)
     print(f"space:   https://huggingface.co/spaces/{space_repo}")
     return 0
 

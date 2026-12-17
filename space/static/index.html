@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vn-regulatory-rag — Bộ luật Lao động 2019</title>
+<style>
+:root{--bg:#f5f7fa;--ink:#17202a;--muted:#5d6d7e;--brand:#1f6feb;--ok:#137333;--warn:#9a6700;--bad:#b42318}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#101826;color:#fff;padding:36px 20px 28px}header .wrap{max-width:960px;margin:auto}
+header h1{margin:0 0 8px;font-size:28px}header p{margin:0;color:#b8c4d4;max-width:780px;line-height:1.5}
+.badges{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}.badge{font-size:12px;border:1px solid #334155;border-radius:999px;padding:3px 10px;color:#cbd5e1}
+main{max-width:960px;margin:22px auto;padding:0 16px 50px}h2{font-size:19px;margin:26px 0 10px}
+.card{background:#fff;border:1px solid #e1e6ec;border-radius:12px;padding:18px;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid #e5eaf0;padding:7px 8px;text-align:left}th{background:#f1f5f9}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+input,select{width:100%;padding:9px;border:1px solid #cfd8e3;border-radius:8px;font-size:15px}
+button{margin-top:12px;background:var(--brand);color:#fff;border:0;padding:9px 16px;border-radius:8px;font-size:14px;cursor:pointer}
+.out{margin-top:10px;font-size:14px;white-space:pre-wrap;line-height:1.5}
+.muted{color:var(--muted);font-size:13px;line-height:1.55}a{color:var(--brand)}
+code{background:#eef2f7;padding:1px 5px;border-radius:4px;font-size:13px}
+.flow{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#0f172a;color:#dbeafe;border-radius:10px;padding:14px;overflow:auto;line-height:1.6}
+</style></head><body>
+<header><div class="wrap">
+<h1>vn-regulatory-rag</h1>
+<p>Hỏi đáp và tính toán trên văn bản quy phạm tiếng Việt phân cấp (Chương &gt; Mục &gt; Điều &gt; Khoản &gt; Điểm). Câu trả lời kèm trích dẫn kiểm chứng bằng code; số liệu tính bằng <code>Decimal</code> từ rule có câu trích nguyên văn; câu ngoài phạm vi bị từ chối.</p>
+<div class="badges"><span class="badge">Bộ luật Lao động 2019</span><span class="badge">Python 3.11 · FastAPI</span><span class="badge">BM25 + dense/hybrid</span><span class="badge">Guard 3 luật</span><span class="badge">MIT</span></div>
+</div></header>
+<main>
+<h2>Kết quả đo (BM25-only, LLM tắt, bộ đề 300 câu)</h2>
+<div class="card"><table>
+<tr><th>Loại câu</th><th>dev (150 câu)</th><th>test (150 câu)</th></tr>
+<tr><td>article_lookup (có "Điều N")</td><td>64/64</td><td>56/56</td></tr>
+<tr><td>clause_lookup</td><td>20/20</td><td>20/20</td></tr>
+<tr><td>fallback_article (Điều 76–79, trích bản gốc + cảnh báo)</td><td>5/5</td><td>15/15</td></tr>
+<tr><td>nl_qa (câu tự nhiên)</td><td>36/47 (0.766)</td><td>38/53 (0.717)</td></tr>
+<tr><td>oos (từ chối ngoài phạm vi)</td><td>8/14 (0.571)</td><td>0/6 (0.0)</td></tr>
+<tr><td>calc (lương làm thêm, phép năm)</td><td>15/15</td><td>15/15</td></tr>
+</table>
+<p class="muted">Đọc số cho đúng: nhóm câu nêu "Điều N" chỉ kiểm regex + trích đúng điều; điểm yếu thật là OOS không khái quát sang test và nl_qa ~0.72–0.77. Chi tiết và sha256 trong repo (docs/checkpoints/CP4.md).</p></div>
+<h2>Kiến trúc</h2>
+<div class="card"><div class="flow">PDF scan → ocrmypdf (vie) → pdfplumber/parser (Chương/Mục/Điều/Khoản/Điểm) → nodes.jsonl + chunks
+Query: router → qa (BM25 ⊕ dense → OOS → guard → extractive) | calc (slots → Decimal tool → rule evidence)
+Guard: node_id phải thuộc tập truy xuất · mọi số/%/ngày phải có trong nguồn hoặc output tool · mỗi câu khẳng định cần trích dẫn</div></div>
+<h2>Máy tính nhanh (mức tối thiểu)</h2>
+<div class="grid">
+<div class="card"><h3 style="margin:0 0 4px">Lương làm thêm giờ</h3>
+<label>Lương giờ (đồng)</label><input id="w" type="number" value="50000" min="1">
+<label>Số giờ</label><input id="h" type="number" value="4" step="0.5" min="0.5">
+<label>Loại ngày</label><select id="k"><option value="150">Ngày thường — 150%</option><option value="200">Ngày nghỉ hằng tuần — 200%</option><option value="300">Ngày lễ, tết — 300%</option></select>
+<button onclick="ot()">Tính</button><div class="out" id="otOut"></div>
+<p class="muted">Căn cứ: Điều 98 Bộ luật Lao động 2019 (mức tối thiểu).</p></div>
+<div class="card"><h3 style="margin:0 0 4px">Nghỉ hằng năm</h3>
+<label>Số năm làm việc</label><input id="y" type="number" value="5" min="0" max="60">
+<button onclick="lv()">Tính</button><div class="out" id="lvOut"></div>
+<p class="muted">Căn cứ: Điều 113, 114 (12 ngày + 1 ngày cho mỗi 5 năm).</p></div>
+</div>
+<h2>Chạy bản đầy đủ</h2>
+<div class="card"><p class="muted">Trang này là bản giới thiệu tĩnh (Space loại static không chạy backend). API FastAPI, trang hỏi đáp tương tác và dữ liệu luật chạy cục bộ:<br><code>make build &amp;&amp; make rules &amp;&amp; make serve</code> → mở <code>http://127.0.0.1:8000/</code>.<br>Mã nguồn: <a href="https://github.com/nhthoagz/vn-regulatory-rag">github.com/nhthoagz/vn-regulatory-rag</a></p></div>
+</main>
+<script>
+function ot(){var w=Number(document.getElementById('w').value),h=Number(document.getElementById('h').value),r=Number(document.getElementById('k').value);var a=w*h*r/100;document.getElementById('otOut').textContent='Thành tiền: '+a.toLocaleString('vi-VN')+' đồng (tỷ lệ '+r+'%)';}
+function lv(){var y=Number(document.getElementById('y').value);var d=12+Math.floor(y/5);document.getElementById('lvOut').textContent='Số ngày nghỉ hằng năm: '+d+' ngày (cơ sở 12 ngày, +1 ngày cho mỗi đủ 5 năm)';}
+</script>
+</body></html>

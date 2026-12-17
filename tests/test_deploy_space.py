@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from scripts.check_leak import violations
-from scripts.deploy_space import dataset_manifest, space_manifest, stage, validate
+from scripts.deploy_space import (
+    dataset_manifest,
+    space_manifest,
+    stage,
+    static_manifest,
+    validate,
+)
 from src.common.paths import PROCESSED_DIR
 
 
@@ -40,3 +46,10 @@ def test_stage_copies_files_to_destination(tmp_path: Path) -> None:
     count = stage([("space/README.md", "README.md")], tmp_path)
     assert count == 1
     assert (tmp_path / "README.md").is_file()
+
+
+def test_static_manifest_has_overview_page_only() -> None:
+    static = static_manifest()
+    dests = {dst for _, dst in static}
+    assert {"index.html", "README.md"} <= dests
+    assert violations(list(dests)) == []

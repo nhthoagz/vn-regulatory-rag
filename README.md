@@ -54,8 +54,11 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 
 ## Triển khai
 
-- Demo công khai: xem `docs/deploy.md` §7. Hiện chưa tạo được Space vì token HF trong `.env`
-  chỉ có quyền `read` (API trả 403); script `scripts/deploy_space.py` đã sẵn sàng cho token có quyền ghi.
+- Trang tổng quan công khai (Static Space, không chứa văn bản luật):
+  https://ruhua2305-vn-regulatory-rag.static.hf.space/
+- Artifact luật nằm trong HF Dataset **private** `ruhua2305/vn-regulatory-rag-data`.
+- Docker Space (API đầy đủ) chưa tạo được: Hugging Face trả `402` — cpu-basic Docker Spaces yêu cầu gói PRO.
+  Gói triển khai đã sẵn sàng (`space/`, `scripts/deploy_space.py --private`); xem `docs/deploy.md` §7.
 
 ## Chạy kiểm tra
 
