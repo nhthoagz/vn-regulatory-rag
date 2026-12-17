@@ -1,72 +1,55 @@
 # Báo cáo cuối — vn-regulatory-rag
 
-Cập nhật 2026-12-16. Mọi số dưới đây copy từ artifact trong `results/` và `docs/checkpoints/CP4.md`.
+Cập nhật 2026-12-17. Mọi số dưới đây copy từ artifact trong `results/` và `docs/checkpoints/CP4.md`.
 
 ## 1. Dữ liệu và ingest
 
 Nguồn: `results/parse_stats.json` (`generated_at` 2026-11-27T23:58:16Z,
-sha256 `0f9f161960d467f42b2f5c0b0076969b5d584310218a0d9c5b61105c55bcc84a`);
-OCR: `results/ocr_report.json` (86/86 và 83/83 trang đạt ≥ 50 ký tự).
+sha256 `0f9f1619…`); OCR: `results/ocr_report.json` (86/86 và 83/83 trang đạt ≥ 50 ký tự).
 
 | Văn bản | Trang | Chương | Điều | Khoản | Điểm | Node | Điều thiếu |
 |---|---|---|---|---|---|---|---|
 | `18-VBHN-VPQH-2026` (mặc định) | 86 | 17 | 216 | 595 | 253 | 1104 | `[76, 77, 78, 79]` |
 | `45-2019-QH14` (bản gốc) | 83 | 17 | 220 | 585 | 228 | 1071 | — |
 
-- Bản hợp nhất **mất trang in 33–34** nên thiếu Điều 76–79; `fallback_map.json` ánh xạ sang bản gốc kèm cảnh báo bắt buộc.
-  Chưa biết bản hợp nhất có sửa 4 Điều này hay không — vì vậy luôn trả kèm cảnh báo.
-- Bản scan còn đảo trang in 15/16; loader sắp lại theo số trang in.
-- Chunk 3 tầng (tổng hai văn bản): leaf 1603, clause 1257, article 436.
-- `rules/*.yaml`: 13 rule, mỗi rule có `evidence` nguyên văn; test kiểm `evidence ⊂ node.text`.
+- Bản hợp nhất mất trang in 33–34 nên thiếu Điều 76–79; trả từ bản gốc kèm cảnh báo bắt buộc.
+- Chunk 3 tầng (tổng hai văn bản): leaf 1603, clause 1257, article 436. `rules/*.yaml`: 13 rule có evidence nguyên văn.
 
-## 2. Kết quả trả lời (2026-12-16, BM25-only, LLM tắt)
+## 2. Bộ đề sau khi mở rộng (2026-12-17)
 
-Cấu hình: `bm25_min_score=0.0`, `bm25_min_coverage=0.45` (hiệu chỉnh trên dev; xem CP4).
-Artifact: `results/eval_dev.json` sha256 `2dcdba5418b018b5ddb8d3b266c7c6acbfac92fc8c44642588d2830d9516bb15`;
-`results/eval_test.json` sha256 `204f2e881acca010a9a78dd1e3ec345429fd6afa288f2397a9bb6f8f0e08bf62`.
+- `eval/nl_questions.jsonl`: 100 câu (40 cũ + 60 mới), sha256 `f2563e93…`; tất cả `author: llm_draft`,
+  `review_status: pending` — **chưa có người kiểm duyệt tay**.
+- `eval/qa_eval.jsonl`: 300 câu, sha256 `9c87ec539cc235446cece62ec06208febad9b76b5d9ad9fa5bbcba6dd4c217b0`.
+  Phân bố: `article_lookup` 120, `clause_lookup` 40, `fallback_article` 20, `oos` 20, `nl_qa` 100;
+  dev 150 / test 150 (chia theo Điều).
+- `eval/calc_eval.jsonl`: 30 case, sha256 `95f6ae6d…`.
+
+## 3. Kết quả trả lời (BM25-only, LLM tắt, ngưỡng cov 0.40 / score 0.0)
+
+`results/eval_dev.json` sha256 `7c537a24…` (`generated_at` 2026-12-17T18:20:12Z);
+`results/eval_test.json` sha256 `cb879db8…` (`generated_at` 2026-12-17T18:20:17Z).
 
 | Loại | dev (đúng/tổng) | test (đúng/tổng) |
 |---|---|---|
-| article_lookup | 58/58 (1.0) | 62/62 (1.0) |
-| clause_lookup | 19/19 (1.0) | 21/21 (1.0) |
-| fallback_article | 15/15 (1.0) | 5/5 (1.0) |
-| nl_qa | 11/19 (0.5789) | 11/21 (0.5238) |
-| oos | 6/9 (0.6667) | 3/11 (0.2727) |
+| article_lookup | 64/64 (1.0) | 56/56 (1.0) |
+| clause_lookup | 20/20 (1.0) | 20/20 (1.0) |
+| fallback_article | 5/5 (1.0) | 15/15 (1.0) |
+| nl_qa | 36/47 (0.7660) | 38/53 (0.7170) |
+| oos | 8/14 (0.5714) | 0/6 (0.0) |
 | calc | 15/15 | 15/15 |
-| vi phạm guard | 1 (`qa-029`) | 0 |
+| vi phạm guard | 0 | 1 (`qa-029`) |
 
-Retrieval BM25: leaf dev nDCG@10 0.2457 [0.1852, 0.3078] (P@5 0.0937, R@10 0.336, MRR 0.2538);
-test nDCG@10 0.2887 [0.2131, 0.3657] (P@5 0.0862, R@10 0.3739, MRR 0.2757).
-Ablation dense/fusion (`results/retrieval_ablation.json` sha `bc301100…`, `_test.json` sha `27d5c2a2…`,
-chạy 2026-11-29 trên bộ đề trước khi thêm 40 câu NL): dense đơn lẻ kém BM25; linear bge-m3 α=0.3
-test +3.47pp nDCG@10 CI [0.0002, 0.0697] (sát biên); e5-large α=0.4 test +5.19pp CI chứa 0.
-Header ablation (`results/header_ablation.json` sha `1ee09811…`): true 0.2209 vs none 0.0038 vs placebo 0.0058 nDCG@10.
-
-## 3. Ba lỗi đã sửa ngày 2026-12-16 (xem CP4)
-
-1. Metric trả lời so sai cấp node: gold cấp Điều bị tính sai khi hệ trích Khoản con.
-   Sửa một chiều (`answers_gold`: trích node trùng hoặc con/cháu của gold).
-2. Ba giá trị coverage khác nhau ở runtime/eval/tune → `config/thresholds.yaml` thành nguồn duy nhất.
-3. Tune chỉ quét score → quét joint (score × coverage), lưu Pareto frontier; FPR chỉ tính trên 19 câu dev
-   thực sự qua guard.
+Retrieval BM25 leaf: dev P@5 0.1147, R@10 0.4674, nDCG@10 0.3831 [0.3120, 0.4521], MRR 0.3766 (136 câu);
+test P@5 0.1181, R@10 0.4711, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 câu).
 
 ## 4. Giới hạn (không tô hồng)
 
-- **OOS không khái quát**: dev 0.667 → test 0.273. Ngưỡng chọn trên 9 câu OOS dev; câu OOS test có coverage cao hơn.
-  `gate_met=false` (FPR dev 0.0526 > 0.05). Cần thêm câu OOS dev và guard relevance tốt hơn trước khi tuyên bố chống OOS.
-- **`nl_qa` 0.52–0.58**: phần lớn lỗi do trích lệch Khoản/Điểm dù top-1 đúng Điều; chưa có reranker, LLM tắt.
-- **Test split không còn đóng băng sạch**: đã xem ở các lần chạy 2026-11-29 và bộ đề đổi sau đó; cần bộ test mới khi mở rộng.
+- **OOS không khái quát sang test**: dev 0.571 → test 0.0. 6 câu OOS test có coverage 0.41–0.73,
+  chồng lấn câu trả lời được, nên ngưỡng coverage trên dev không tách được. Cần thêm câu OOS dev
+  và một guard relevance mạnh hơn (dense/LLM) trước khi tuyên bố chống OOS.
+- **nl_qa 0.72–0.77**: còn lỗi trích lệch Khoản/Điểm; chưa reranker, LLM tắt.
+- 60 câu NL mới do agent soạn từ nội dung chunk, chưa có người đọc duyệt nghĩa pháp lý.
+- Test split không còn "đóng băng sạch" (đã xem ở các lần chạy trước); khi đổi bộ đề đã sinh lại
+  và hiệu chỉnh lại ngưỡng trên dev, nhưng không nên coi điểm test là ước lượng độc lập.
 - Không hứa "không ảo giác"; guard không bắt lỗi trích đúng nhưng diễn giải sai.
-- Bộ đề do agent sinh (`author: llm`, chưa human review); nhóm câu có "Điều N" chỉ kiểm regex.
-- Chưa deploy công khai (không có token HF); demo chạy cục bộ `make serve` → `/`.
-
-## 5. Tái tạo
-
-```bash
-source scripts/env.sh
-make ocr              # nếu chưa có *-ocr.pdf
-make build rules golden
-make oos              # -> results/oos_thresholds.json + config/thresholds.yaml
-make eval-dev eval-test
-make serve            # demo tại http://127.0.0.1:8000/
-```
+- Chưa deploy công khai (xem docs/demo.md; cần HF token có quyền ghi nếu muốn tạo Space).

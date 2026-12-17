@@ -1,89 +1,119 @@
 {
   "chosen": {
-    "answerable_guarded": 19,
-    "coverage": 0.45,
-    "fpr": 0.0526,
-    "oos": 9,
+    "answerable_guarded": 47,
+    "coverage": 0.4,
+    "fpr": 0.0213,
+    "oos": 14,
     "refused_answerable": 1,
-    "refused_oos": 6,
+    "refused_oos": 8,
     "threshold": 0.0,
-    "tpr": 0.6667
+    "tpr": 0.5714
   },
-  "chosen_coverage": 0.45,
-  "chosen_strategy": "max_tpr_within_fpr_tolerance",
+  "chosen_coverage": 0.4,
+  "chosen_strategy": "max_tpr_within_fpr",
   "chosen_threshold": 0.0,
   "chunks_sha256": "973e4ab6c31825123e144c18a1477fdfdd4bab4a2b6cbece9fc19cd86a31c389",
   "crosstab": {
-    "gold_in_top1_answered": 21,
+    "gold_in_top1_answered": 43,
     "gold_in_top1_refused": 0,
-    "gold_missing_answered": 89,
+    "gold_missing_answered": 92,
     "gold_missing_refused": 1
   },
   "dense_min_cosine": null,
   "frontier": [
     {
-      "answerable_guarded": 19,
+      "answerable_guarded": 47,
       "coverage": 0.35,
       "fpr": 0.0,
-      "oos": 9,
+      "oos": 14,
       "refused_answerable": 0,
-      "refused_oos": 3,
-      "threshold": 0.0,
-      "tpr": 0.3333
-    },
-    {
-      "answerable_guarded": 19,
-      "coverage": 0.45,
-      "fpr": 0.0526,
-      "oos": 9,
-      "refused_answerable": 1,
       "refused_oos": 6,
       "threshold": 0.0,
-      "tpr": 0.6667
+      "tpr": 0.4286
     },
     {
-      "answerable_guarded": 19,
-      "coverage": 0.35,
-      "fpr": 0.1579,
-      "oos": 9,
-      "refused_answerable": 3,
-      "refused_oos": 7,
-      "threshold": 17.5,
-      "tpr": 0.7778
+      "answerable_guarded": 47,
+      "coverage": 0.4,
+      "fpr": 0.0213,
+      "oos": 14,
+      "refused_answerable": 1,
+      "refused_oos": 8,
+      "threshold": 0.0,
+      "tpr": 0.5714
     },
     {
-      "answerable_guarded": 19,
-      "coverage": 0.2,
-      "fpr": 0.5789,
-      "oos": 9,
-      "refused_answerable": 11,
+      "answerable_guarded": 47,
+      "coverage": 0.4,
+      "fpr": 0.1064,
+      "oos": 14,
+      "refused_answerable": 5,
       "refused_oos": 9,
-      "threshold": 26.5,
+      "threshold": 11.5,
+      "tpr": 0.6429
+    },
+    {
+      "answerable_guarded": 47,
+      "coverage": 0.6,
+      "fpr": 0.1277,
+      "oos": 14,
+      "refused_answerable": 6,
+      "refused_oos": 10,
+      "threshold": 0.0,
+      "tpr": 0.7143
+    },
+    {
+      "answerable_guarded": 47,
+      "coverage": 0.75,
+      "fpr": 0.2766,
+      "oos": 14,
+      "refused_answerable": 13,
+      "refused_oos": 12,
+      "threshold": 0.0,
+      "tpr": 0.8571
+    },
+    {
+      "answerable_guarded": 47,
+      "coverage": 0.75,
+      "fpr": 0.4468,
+      "oos": 14,
+      "refused_answerable": 21,
+      "refused_oos": 13,
+      "threshold": 22.5,
+      "tpr": 0.9286
+    },
+    {
+      "answerable_guarded": 47,
+      "coverage": 0.2,
+      "fpr": 0.6383,
+      "oos": 14,
+      "refused_answerable": 30,
+      "refused_oos": 14,
+      "threshold": 31.0,
       "tpr": 1.0
     }
   ],
-  "gate_met": false,
-  "generated_at": "2026-12-16T17:28:00Z",
-  "items": 120,
+  "gate_met": true,
+  "generated_at": "2026-12-17T18:20:06Z",
+  "items": 150,
   "max_fpr": 0.05,
   "note": "Chi hieu chinh BM25 (pipeline bm25-only); dense/rerank de null.",
   "prior": {
-    "answerable_guarded": 19,
+    "answerable_guarded": 47,
     "coverage": 0.5,
-    "fpr": 0.1579,
-    "oos": 9,
-    "refused_answerable": 3,
-    "refused_oos": 6,
+    "fpr": 0.1064,
+    "oos": 14,
+    "refused_answerable": 5,
+    "refused_oos": 9,
     "threshold": 1.5,
-    "tpr": 0.6667
+    "tpr": 0.6429
   },
-  "qa_sha256": "045a783073d81bec7225ab44278e2ae9f4a4232f916992969f2c00f5dc99be11",
+  "qa_sha256": "9c87ec539cc235446cece62ec06208febad9b76b5d9ad9fa5bbcba6dd4c217b0",
   "score_stats": {
-    "answerable_median": 25.644870702922177,
-    "answerable_min": 8.345756575494294,
-    "answerable_n": 18,
-    "oos_max": 26.3654396339974,
-    "oos_needing_score_n": 3
+    "answerable_median": 26.75161959576343,
+    "answerable_min": 6.182760415402857,
+    "answerable_n": 46,
+    "oos_max": 30.825546340153938,
+    "oos_needing_score_n": 6
   },
   "split": "dev"
 }

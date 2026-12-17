@@ -3,8 +3,8 @@
 # Không được điền số bằng tay: giá trị phải do lần hiệu chỉnh ghi ra.
 calibrated: true
 bm25_min_score: 0.0
-bm25_min_coverage: 0.45
+bm25_min_coverage: 0.4
 dense_min_cosine: null
 rerank_min_logit: null
 margin_ratio: null
-calibration_run: results/oos_thresholds.json@2026-12-16T17:28:00Z
+calibration_run: results/oos_thresholds.json@2026-12-17T18:20:06Z

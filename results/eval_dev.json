@@ -6,104 +6,95 @@
     "types": {
       "article_lookup": {
         "accuracy": 1.0,
-        "correct": 58,
-        "gold_cited": 58,
-        "items": 58
+        "correct": 64,
+        "gold_cited": 64,
+        "items": 64
       },
       "clause_lookup": {
         "accuracy": 1.0,
-        "correct": 19,
-        "gold_cited": 19,
-        "items": 19
+        "correct": 20,
+        "gold_cited": 20,
+        "items": 20
       },
       "fallback_article": {
         "accuracy": 1.0,
-        "correct": 15,
-        "gold_cited": 15,
-        "items": 15
+        "correct": 5,
+        "gold_cited": 5,
+        "items": 5
       },
       "nl_qa": {
-        "accuracy": 0.5789,
-        "correct": 11,
-        "gold_cited": 11,
-        "items": 19
+        "accuracy": 0.766,
+        "correct": 36,
+        "gold_cited": 36,
+        "items": 47
       },
       "oos": {
-        "accuracy": 0.6667,
-        "correct": 6,
+        "accuracy": 0.5714,
+        "correct": 8,
         "gold_cited": 0,
-        "items": 9
+        "items": 14
       }
     },
-    "violation_samples": [
-      {
-        "answer": "Không trích nguyên văn được an toàn; nguồn liên quan: [Bộ luật Lao động số 45/2019/QH14, Điều 29, Khoản 1] [Bộ luật Lao động số 45/2019/QH14, Điều 29, Khoản 4] [Bộ luật Lao động số 45/2019/QH14, Điều ",
-        "qid": "qa-029",
-        "type": "article_lookup",
-        "violations": [
-          "so_khong_co_trong_nguon: ['0']"
-        ]
-      }
-    ],
-    "violations": 1
+    "violation_samples": [],
+    "violations": 0
   },
   "config": {
     "bm25_min_score": 0.0,
-    "coverage_threshold": 0.45,
+    "coverage_threshold": 0.4,
     "dense": "disabled",
     "llm": "disabled",
     "reranker": "disabled",
     "retrieval": "bm25"
   },
-  "generated_at": "2026-12-16T17:28:34Z",
+  "generated_at": "2026-12-17T18:20:12Z",
   "inputs": {
     "calc_eval": "95f6ae6d5b0dc7ff4c1012acb45702bdf92ae45c1d6fa4ed49320b56a10c5099",
     "chunks_leaf": "973e4ab6c31825123e144c18a1477fdfdd4bab4a2b6cbece9fc19cd86a31c389",
-    "qa_eval": "045a783073d81bec7225ab44278e2ae9f4a4232f916992969f2c00f5dc99be11"
+    "qa_eval": "9c87ec539cc235446cece62ec06208febad9b76b5d9ad9fa5bbcba6dd4c217b0"
   },
   "retrieval": [
     {
       "chunks": 1603,
-      "items": 111,
-      "mrr_at_10": 0.2538,
-      "ndcg_at_10": 0.2457,
+      "items": 136,
+      "mrr_at_10": 0.3766,
+      "ndcg_at_10": 0.3831,
       "ndcg_at_10_ci95": {
-        "hi": 0.3078,
-        "lo": 0.1852,
-        "mean": 0.2457
+        "hi": 0.4521,
+        "lo": 0.312,
+        "mean": 0.3831
       },
-      "p_at_5": 0.0937,
-      "recall_at_10": 0.336,
+      "p_at_5": 0.1147,
+      "recall_at_10": 0.4674,
       "split": "dev",
       "tier": "leaf"
     },
     {
       "chunks": 1257,
-      "items": 111,
-      "mrr_at_10": 0.2794,
-      "ndcg_at_10": 0.2712,
+      "items": 136,
+      "mrr_at_10": 0.3783,
+      "ndcg_at_10": 0.3878,
       "ndcg_at_10_ci95": {
-        "hi": 0.3353,
-        "lo": 0.206,
-        "mean": 0.2712
+        "hi": 0.4547,
+        "lo": 0.3193,
+        "mean": 0.3878
       },
-      "p_at_5": 0.1135,
-      "recall_at_10": 0.3766,
+      "p_at_5": 0.1235,
+      "recall_at_10": 0.4914,
       "split": "dev",
       "tier": "clause"
     },
     {
       "chunks": 436,
-      "items": 111,
-      "mrr_at_10": 0.2947,
-      "ndcg_at_10": 0.359,
+      "items": 136,
+      "mrr_at_10": 0.4404,
+      "ndcg_at_10": 0.4914,
       "ndcg_at_10_ci95": {
-        "hi": 0.4342,
-        "lo": 0.2918,
-        "mean": 0.359
+        "hi": 0.5596,
+        "lo": 0.4188,
+        "mean": 0.4914
       },
-      "p_at_5": 0.0865,
-      "recall_at_10": 0.5676,
+      "p_at_5": 0.1162,
+      "recall_at_10": 0.6544,
       "split": "dev",
       "tier": "article"
     }
