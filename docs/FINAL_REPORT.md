@@ -42,6 +42,20 @@ sha256 `0f9f1619…`); OCR: `results/ocr_report.json` (86/86 và 83/83 trang đ�
 Retrieval BM25 leaf: dev P@5 0.1147, R@10 0.4674, nDCG@10 0.3831 [0.3120, 0.4521], MRR 0.3766 (136 câu);
 test P@5 0.1181, R@10 0.4711, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 câu).
 
+## 3b. Ablation retrieval (bộ 300 câu, leaf)
+
+`results/retrieval_ablation.json` sha256 `2e3051abd14c46ddf67c958c98c49c9f3a00bd75bca34fd20a816514af76adbb` (dev 136 câu);
+`results/retrieval_ablation_test.json` sha256 `c2406ca006394f2e8df9acd984c8054949e8e1056c4320821ce9fa33821afea0` (test 144 câu).
+
+| Hệ (leaf) | dev nDCG@10 | test nDCG@10 | test MRR@10 |
+|---|---|---|---|
+| BM25 | 0.3831 | 0.3506 | 0.3373 |
+| bge-m3 linear α=0.6 | 0.4446 (+6.15pp, CI [0.0107, 0.1086]) | 0.3556 (+0.51pp, CI chứa 0) | 0.3881 |
+| e5-large linear α=0.6 | 0.4384 (+5.53pp, CI [0.0002, 0.1107]) | 0.3640 (+1.34pp, CI chứa 0) | 0.3776 |
+
+Dev cho thấy fusion linear tốt hơn có ý nghĩa; test chỉ dương nhẹ, không có ý nghĩa thống kê. Vì vậy
+serving mặc định vẫn BM25 (không cần tải model khi demo/Space); mode linear/dense/rrf dùng qua `/ask`.
+
 ## 4. Giới hạn (không tô hồng)
 
 - **OOS không khái quát sang test**: dev 0.571 → test 0.0. 6 câu OOS test có coverage 0.41–0.73,

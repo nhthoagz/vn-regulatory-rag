@@ -42,6 +42,12 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
   test P@5 0.1181, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 câu).
 - Ngưỡng từ chối hiệu chỉnh trên dev: `bm25_min_score=0.0`, `bm25_min_coverage=0.40`
   (`config/thresholds.yaml`). Dev FPR 0.0213 (1/47 câu qua guard), TPR 0.5714 (8/14); `gate_met=true`.
+- Ablation dense/linear/RRF trên bộ 300 câu (`results/retrieval_ablation.json` sha `2e3051ab…`,
+  `_test.json` sha `c2406ca0…`): trên dev linear bge-m3 α=0.6 nDCG@10 0.4446 (+6.15pp,
+  CI [0.0107, 0.1086], có ý nghĩa) và e5-large 0.4384 (+5.53pp, CI [0.0002, 0.1107]);
+  trên test chênh lệch dương nhưng CI chứa 0 (bge-m3 linear 0.3556 vs BM25 0.3506;
+  e5-large 0.3640 vs 0.3506). Serving mặc định vẫn BM25 (không cần model); `/ask` nhận
+  `mode=linear|dense|rrf` khi có dense.
 - **Đọc số cho đúng**: câu nêu "Điều N" chỉ kiểm regex + trích đúng điều. Điểm yếu thật còn lại:
   **OOS không khái quát sang test** (dev 0.571 → test 0.0; 6 câu OOS test đều có coverage cao chồng lấn câu
   trả lời được); `nl_qa` 0.72–0.77. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
