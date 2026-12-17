@@ -61,3 +61,26 @@ python -m scripts.eval --split all  # ngưỡng lấy từ config/thresholds.yam
 - Bản hợp nhất thiếu Điều 76–79 (mất trang in 33–34) → trả từ bản gốc kèm cảnh báo bắt buộc.
 - Không có dense/reranker/LLM trong CI: CI chỉ chạy test không cần model.
 - Docker/CI mới ở mức file, chưa chạy trên hạ tầng thật (docker chưa cài trên máy phát triển).
+
+## 7. Triển khai Hugging Face Space (Docker)
+
+Space **không** chứa văn bản luật. Artifact (`data/processed`, `data/index/fallback_map.json`,
+`rules`) nằm trong một **Dataset private**; container tải về lúc khởi động bằng secret
+`HF_TOKEN` (biến `DATA_REPO_ID` trỏ tới dataset).
+
+```bash
+source scripts/env.sh
+make build && make rules                 # cần có artifact trước
+uv run python -m scripts.deploy_space --dry-run   # xem manifest, không gọi mạng
+uv run python -m scripts.deploy_space --private   # tạo dataset + Space private
+```
+
+- Script `scripts/deploy_space.py`: tạo dataset `<user>/vn-regulatory-rag-data` (private),
+  tạo Space `<user>/vn-regulatory-rag` (SDK docker, `app_port: 8000`), upload code + config +
+  `space/*`, đặt secret `HF_TOKEN` và variable `DATA_REPO_ID`.
+- Kiểm tra rò rỉ: `space_manifest()` đi qua `scripts.check_leak.violations`, test ở
+  `tests/test_deploy_space.py` chặn dữ liệu luật lọt vào gói Space.
+- **Trạng thái hiện tại (2026-12-17): CHƯA deploy được.** Token trong `.env` có role `read`
+  (tài khoản `ruhua2305`); gọi API tạo repo trả `403 Forbidden`. Cần token có quyền write
+  (hoặc đổi quyền token hiện tại) rồi chạy lại lệnh trên. Không ghi là "đã deploy" khi chưa có URL thật.
+- Muốn Space public: bỏ `--private` (cân nhắc rule 4 — câu trả lời có trích văn bản luật).

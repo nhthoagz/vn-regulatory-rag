@@ -46,6 +46,11 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
   **OOS không khái quát sang test** (dev 0.571 → test 0.0; 6 câu OOS test đều có coverage cao chồng lấn câu
   trả lời được); `nl_qa` 0.72–0.77. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
 
+## Triển khai
+
+- Demo công khai: xem `docs/deploy.md` §7. Hiện chưa tạo được Space vì token HF trong `.env`
+  chỉ có quyền `read` (API trả 403); script `scripts/deploy_space.py` đã sẵn sàng cho token có quyền ghi.
+
 ## Chạy kiểm tra
 
 ```bash
