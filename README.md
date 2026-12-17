@@ -55,7 +55,7 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 
 ```bash
 source scripts/env.sh
-make check        # ruff + leak + pytest nhanh (126 passed, 15 deselected)
+make check        # ruff + leak + pytest nhanh (129 passed, 15 deselected)
 make t T=tests/test_api.py
 make eval-dev     # ngưỡng lấy từ config/thresholds.yaml
 ```
