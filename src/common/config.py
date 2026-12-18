@@ -163,13 +163,14 @@ class ThresholdsConfig(BaseModel):
     calibrated: bool = False
     bm25_min_score: float | None = None
     bm25_min_coverage: float | None = None
+    bm25_max_oov_ratio: float | None = None
     dense_min_cosine: float | None = None
 
-    @field_validator("bm25_min_coverage")
+    @field_validator("bm25_min_coverage", "bm25_max_oov_ratio")
     @classmethod
     def _coverage_in_range(cls, value: float | None) -> float | None:
         if value is not None and not 0.0 <= value <= 1.0:
-            raise ValueError(f"bm25_min_coverage phải nằm trong [0, 1], nhận {value}")
+            raise ValueError(f"ngưỡng phải nằm trong [0, 1], nhận {value}")
         return value
 
     rerank_min_logit: float | None = None

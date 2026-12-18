@@ -84,6 +84,18 @@ class BM25Index:
         )
         return matched / total
 
+    def oov_ratio(self, query: str) -> float:
+        """Tỷ lệ token của query không có trong từ vựng index.
+
+        `idf_coverage` bỏ qua token OOV (IDF = 0), nên câu chào hỏi như "Xin chào" vẫn được
+        coverage = 1.0 vì token "chào" có trong văn bản pháp luật. `oov_ratio` bổ sung tín
+        hiệu ngược lại để chặn các câu không thuộc miền văn bản.
+        """
+        terms = list(dict.fromkeys(tokenize(query)))
+        if not terms:
+            return 1.0
+        return sum(1 for term in terms if term not in self.idf) / len(terms)
+
     def search(self, query: str, top_k: int = 10) -> list[Hit]:
         if not tokenize(query) or not self.doc_tokens:
             return []

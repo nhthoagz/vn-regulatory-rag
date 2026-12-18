@@ -41,6 +41,26 @@ def test_ask_refuses_out_of_scope_question() -> None:
 
 
 @pytest.mark.realdata
+def test_ask_refuses_smalltalk() -> None:
+    for question in ("Xin chào", "Tạm biệt nhé", "Bạn là ai?"):
+        response = client.post("/ask", json={"question": question})
+        payload = response.json()
+        assert payload["refused"] is True, question
+        assert payload["intent"] == "oos"
+
+
+@pytest.mark.realdata
+def test_ask_citations_unique_and_default_doc_preferred() -> None:
+    response = client.post(
+        "/ask", json={"question": "Người lao động được nghỉ hằng năm bao nhiêu ngày?"}
+    )
+    payload = response.json()
+    assert payload["node_ids"]
+    assert len(payload["citations"]) == len(set(payload["citations"]))
+    assert all(node_id.startswith("18-VBHN-VPQH-2026:") for node_id in payload["node_ids"])
+
+
+@pytest.mark.realdata
 def test_ask_warns_when_article_missing_from_consolidated_document() -> None:
     response = client.post("/ask", json={"question": "Điều 76 quy định gì?"})
     payload = response.json()

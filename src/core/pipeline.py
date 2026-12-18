@@ -14,9 +14,30 @@ from src.common.paths import INDEX_DIR
 from src.core import tools
 from src.core.guard import CITATION_RE, check_answer, numbers_in
 from src.core.tools import CalcError
-from src.retrieval.bm25 import BM25Index
+from src.retrieval.bm25 import BM25Index, Hit
 
 ARTICLE_RE = re.compile(r"điều\s+(\d+[a-z]?)", re.I)
+SMALLTALK_PATTERNS = (
+    r"(?:xin\s+)?chào(?:\s+(?:bạn|anh|chị|em|ad|admin|bot|nhé|nha|ơi))*",
+    r"(?:cảm\s+ơn|cám\s+ơn|thanks|thank\s+you)"
+    r"(?:\s+(?:bạn|nhiều|nhìu|nha|nhé|ad|anh|chị|em))*",
+    r"(?:tạm\s+biệt|bye|goodbye)(?:\s+(?:bạn|nhé|nha))*",
+    r"(?:bạn\s+là\s+ai|bạn\s+tên\s+gì|bạn\s+khỏe\s+không|bạn\s+biết\s+gì|làm\s+được\s+gì)",
+    r"(?:hello|hi)",
+    r"kể\s+(?:cho\s+)?(?:tôi|mình)\s+(?:một\s+)?câu\s+chuyện(?:\s+cười)?",
+)
+SMALLTALK_RE = re.compile(r"^(?:" + "|".join(SMALLTALK_PATTERNS) + r")[\s!.?]*$", re.I)
+SMALLTALK_TEXT = (
+    "Xin chào! Tôi là trợ lý hỏi đáp về Bộ luật Lao động 2019. "
+    "Bạn hãy đặt câu hỏi liên quan đến nội dung Bộ luật (ví dụ: Điều 98 quy định gì?)."
+)
+
+
+def is_smalltalk(question: str) -> bool:
+    """True nếu câu là chào hỏi/cảm ơn/small talk (không phải câu hỏi pháp luật)."""
+    text = " ".join(question.strip().lower().split())
+    return bool(SMALLTALK_RE.match(text))
+
 KIND_PATTERNS = (
     ("holiday", ("ngày lễ", "ngày nghỉ lễ", "lễ, tết")),
     ("weekend", ("cuối tuần", "ngày nghỉ hằng tuần", "thứ bảy", "chủ nhật")),
@@ -27,6 +48,7 @@ SENTENCE_END = re.compile(r"(?<=[.;:])\s+")
 MAX_QUOTE_CHARS = 420
 DEFAULT_THRESHOLD = 1.5
 DEFAULT_COVERAGE = 0.5
+DEFAULT_MAX_OOV_RATIO = 0.5
 
 
 def calibrated_refusal_params() -> tuple[float, float]:
@@ -42,6 +64,16 @@ def calibrated_refusal_params() -> tuple[float, float]:
     threshold = DEFAULT_THRESHOLD if cfg.bm25_min_score is None else float(cfg.bm25_min_score)
     coverage = DEFAULT_COVERAGE if cfg.bm25_min_coverage is None else float(cfg.bm25_min_coverage)
     return threshold, coverage
+
+
+def calibrated_oov_limit() -> float:
+    """Tỷ lệ token OOV tối đa (chặn câu lạc đề như chào hỏi), đọc từ config."""
+    from src.common.config import load_settings
+
+    cfg = load_settings().thresholds
+    if cfg.bm25_max_oov_ratio is None:
+        return DEFAULT_MAX_OOV_RATIO
+    return float(cfg.bm25_max_oov_ratio)
 
 
 REFUSAL_TEXT = (
@@ -133,10 +165,12 @@ class Pipeline:
         default_doc_id: str = "18-VBHN-VPQH-2026",
         threshold: float | None = None,
         coverage_threshold: float | None = None,
+        max_oov_ratio: float | None = None,
         mode: str = "bm25",
         dense_model: str | None = None,
     ) -> None:
         calibrated_threshold, calibrated_coverage = calibrated_refusal_params()
+        calibrated_oov = calibrated_oov_limit()
         self.chunks = load_jsonl(chunks_path)
         self.chunks_path = chunks_path
         self.nodes = {node["node_id"]: node for node in load_jsonl(nodes_path)}
@@ -147,6 +181,7 @@ class Pipeline:
         self.coverage_threshold = (
             calibrated_coverage if coverage_threshold is None else coverage_threshold
         )
+        self.max_oov_ratio = calibrated_oov if max_oov_ratio is None else max_oov_ratio
         self.index = BM25Index().fit([chunk["text"] for chunk in self.chunks])
         self.mode = mode
         self.hybrid = self._build_hybrid(mode, dense_model)
@@ -169,11 +204,19 @@ class Pipeline:
         )
         return HybridRetriever(bm25=self.index, dense=dense, mode=mode)
 
+    def _default_doc_hits(self, question: str, top_k: int) -> list[Hit]:
+        """Top-k ưu tiên văn bản mặc định để tránh trùng nội dung với bản gốc."""
+        hits = self.index.search(question, top_k=max(top_k * 3, 10))
+        preferred = [
+            hit for hit in hits if self.chunks[hit.index]["doc_id"] == self.default_doc_id
+        ]
+        return (preferred or hits)[:top_k]
+
     def _candidates(self, question: str, top_k: int) -> tuple[list[dict], list[str], str | None]:
         """Ứng viên cho câu hỏi, có boost theo Điều và fallback khi văn bản mặc định thiếu Điều."""
         article_match = ARTICLE_RE.search(question)
         if not article_match:
-            hits = self.index.search(question, top_k=top_k)
+            hits = self._default_doc_hits(question, top_k)
             return [self.chunks[hit.index] for hit in hits], [], None
 
         number = article_match.group(1)
@@ -199,7 +242,7 @@ class Pipeline:
         boosted = [self.chunks[index] for score, index in ranked[:top_k] if score > 0]
         if boosted:
             return boosted, [], number
-        hits = self.index.search(question, top_k=top_k)
+        hits = self._default_doc_hits(question, top_k)
         return [self.chunks[hit.index] for hit in hits], [], number
 
     @staticmethod
@@ -228,14 +271,22 @@ class Pipeline:
         return self._qa(question, top_k)
 
     def _qa(self, question: str, top_k: int) -> Answer:
+        if is_smalltalk(question):
+            return Answer(
+                question, "oos", SMALLTALK_TEXT, refused=True, refusal_reason="chitchat"
+            )
         chunks, warnings, article = self._candidates(question, top_k)
         if not chunks:
             return Answer(
                 question, "qa", REFUSAL_TEXT, refused=True, refusal_reason="khong_co_can_cu"
             )
 
-        best_hit = self.index.search(question, top_k=1)
+        best_hit = self._default_doc_hits(question, 1)
         if article is None:
+            if self.index.oov_ratio(question) >= self.max_oov_ratio:
+                return Answer(
+                    question, "qa", REFUSAL_TEXT, refused=True, refusal_reason="ngoai_pham_vi"
+                )
             if not best_hit or best_hit[0].score < self.threshold:
                 return Answer(
                     question, "qa", REFUSAL_TEXT, refused=True, refusal_reason="diem_thap"
@@ -248,12 +299,20 @@ class Pipeline:
 
         best = chunks[0]
         markup = f'"{first_quote(best["text"])}" [[{best["node_id"]}]]'
-        extra = chunks[1:4]
+        extra: list[dict] = []
+        seen_citations = {best["citation"]}
+        for chunk in chunks[1:]:
+            if chunk["citation"] in seen_citations:
+                continue
+            seen_citations.add(chunk["citation"])
+            extra.append(chunk)
+            if len(extra) == 3:
+                break
         if extra:
             markup += "\nXem thêm: " + ", ".join(f"[[{chunk['node_id']}]]" for chunk in extra)
 
         warning = warnings[0] if warnings else None
-        node_ids = [chunk["node_id"] for chunk in chunks]
+        node_ids = list(dict.fromkeys(chunk["node_id"] for chunk in chunks))
         checked = markup + (f"\n{warning}" if warning else "")
         allowed = self._allowed_numbers(chunks, question)
         if warning:
@@ -284,7 +343,7 @@ class Pipeline:
             question,
             "qa",
             answer,
-            citations=[chunk["citation"] for chunk in chunks],
+            citations=list(dict.fromkeys(chunk["citation"] for chunk in chunks)),
             node_ids=node_ids,
             warnings=warnings,
             retrieved=chunks,

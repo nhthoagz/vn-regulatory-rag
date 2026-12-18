@@ -1,11 +1,11 @@
 # CP4 — Ngưỡng OOS, metric node-level, mở rộng bộ đề
 
-- Ngày chốt lại: 2026-12-17 (bản mới nhất; thay bản 2026-12-16 sau khi thêm 60 câu NL).
+- Ngày chốt lại: 2026-12-18 (bản mới nhất; cập nhật sau khi review bản live trên Render).
 - Artifact:
   - `results/oos_thresholds.json` sha256 `8b2c24761fcacd1b0db6467db726bf083c2f5a3be38bbda4a626e22807abc3fc`
-  - `results/eval_dev.json` sha256 `7c537a2404d1e965d336be11304c9afad3c98e3ec7b7a5cfd1e21e395a60177e`
-  - `results/eval_test.json` sha256 `cb879db82ec3f407c2b5b8869de7ed60f780b09a84e9aef0494a07c6789216e5`
-  - `config/thresholds.yaml` sha256 `b7212f04b386bab0d946663cc460bb4df44cda341090994853219d816a89c9ab`
+  - `results/eval_dev.json` sha256 `783014b3e140a6362c8f871466dc7e11fcfb62cfd585a9837a85684b6b0de222`
+  - `results/eval_test.json` sha256 `f24af6fec640d5d6ec4a3aee12ad50fe96e67020cd498f3d7bbddd0811be4468`
+  - `config/thresholds.yaml` sha256 `e6487dff7f78b0ae90a9f59d85dbe1bcb23485dbeaad3346b424c10feb06b61c`
   - `eval/qa_eval.jsonl` sha256 `9c87ec539cc235446cece62ec06208febad9b76b5d9ad9fa5bbcba6dd4c217b0` (300 câu)
   - `eval/nl_questions.jsonl` sha256 `f2563e93…` (100 câu NL, `author: llm_draft`, `review_status: pending`)
 - Cấu hình: BM25-only (`retrieval=bm25`, dense/reranker/llm disabled).
@@ -30,8 +30,8 @@
 | article_lookup | 1.0 (64/64) | 1.0 (56/56) |
 | clause_lookup | 1.0 (20/20) | 1.0 (20/20) |
 | fallback_article | 1.0 (5/5) | 1.0 (15/15) |
-| nl_qa | 0.7660 (36/47) | 0.7170 (38/53) |
-| oos | 0.5714 (8/14) | **0.0 (0/6)** |
+| nl_qa | 0.8511 (40/47) | 0.8302 (44/53) |
+| oos | 0.5714 (8/14) | **0.1667 (1/6)** |
 | calc | 15/15 | 15/15 |
 | vi phạm guard | 0 | 1 (`qa-029`) |
 
@@ -39,7 +39,7 @@ Retrieval BM25 leaf: dev nDCG@10 0.3831 [0.3120, 0.4521]; test 0.3506 [0.2878, 0
 
 ## 4. Giới hạn phải nói rõ
 
-- **OOS không khái quát sang test** (dev 0.571 → test 0.0): 6 câu OOS test có coverage 0.41–0.73
+- **OOS không khái quát sang test** (dev 0.571 → test 0.167): câu OOS test có coverage 0.41–0.73
   chồng lấn câu trả lời được; ngưỡng đơn giản trên BM25 không tách được. Cần thêm dữ liệu OOS dev
   và guard relevance tốt hơn (dense hoặc LLM) trước khi tuyên bố chống OOS.
 - Ngưỡng coverage 0.40 thấp nên một số câu gần miền vẫn được trả lời.

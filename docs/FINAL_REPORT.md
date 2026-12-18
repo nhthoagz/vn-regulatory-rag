@@ -26,16 +26,16 @@ sha256 `0f9f1619…`); OCR: `results/ocr_report.json` (86/86 và 83/83 trang đ�
 
 ## 3. Kết quả trả lời (BM25-only, LLM tắt, ngưỡng cov 0.40 / score 0.0)
 
-`results/eval_dev.json` sha256 `7c537a24…` (`generated_at` 2026-12-17T18:20:12Z);
-`results/eval_test.json` sha256 `cb879db8…` (`generated_at` 2026-12-17T18:20:17Z).
+`results/eval_dev.json` sha256 `783014b3…` (`generated_at` 2026-12-18T17:25:37Z);
+`results/eval_test.json` sha256 `f24af6fe…` (`generated_at` 2026-12-18T17:25:43Z).
 
 | Loại | dev (đúng/tổng) | test (đúng/tổng) |
 |---|---|---|
 | article_lookup | 64/64 (1.0) | 56/56 (1.0) |
 | clause_lookup | 20/20 (1.0) | 20/20 (1.0) |
 | fallback_article | 5/5 (1.0) | 15/15 (1.0) |
-| nl_qa | 36/47 (0.7660) | 38/53 (0.7170) |
-| oos | 8/14 (0.5714) | 0/6 (0.0) |
+| nl_qa | 40/47 (0.8511) | 44/53 (0.8302) |
+| oos | 8/14 (0.5714) | 1/6 (0.1667) |
 | calc | 15/15 | 15/15 |
 | vi phạm guard | 0 | 1 (`qa-029`) |
 
@@ -74,6 +74,16 @@ Trang tổng quan tĩnh: https://ruhua2305-vn-regulatory-rag.static.hf.space/
 Lỗi đã gặp và cách sửa trong quá trình deploy: thiếu `httpx` (import của LLM client) làm app crash
 lúc boot → thêm vào `Dockerfile.render`; Render trả `400` khi repo URL không fetch được → repo phải
 public và truyền URL không có hậu tố `.git`.
+
+## 3d. Sửa sau khi review bản live (2026-12-18)
+
+- Thêm guard chitchat (`is_smalltalk`) và guard tỷ lệ token ngoài từ vựng (`bm25_max_oov_ratio=0.5`
+  trong `config/thresholds.yaml`): câu "Xin chào", "Tạm biệt nhé", "Bạn là ai?" trước đây được
+  trả lời bằng điều luật không liên quan (coverage=1.0 vì bỏ qua token OOV), nay bị từ chối.
+- Ưu tiên văn bản mặc định khi tìm kiếm không nêu số Điều (`_default_doc_hits`) và khử trùng lặp
+  trích dẫn: hết cảnh cùng một điều được trích hai lần từ VBHN và bản gốc; `nl_qa` tăng
+  dev 0.766 → 0.851, test 0.717 → 0.830; `oos` test 0.0 → 0.167.
+- Footer trang `/` sửa từ "Demo chạy cục bộ" thành mô tả đúng môi trường trực tuyến.
 
 ## 4. Giới hạn (không tô hồng)
 

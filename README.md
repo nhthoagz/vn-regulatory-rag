@@ -21,9 +21,9 @@ Trang `/` là demo tương tác (HTML + gọi API cùng origin): tab hỏi đáp
 badge cảnh báo nguồn và danh sách trích dẫn; tab tính lương làm thêm và nghỉ hằng năm.
 Hướng dẫn quay demo và cách đóng gói Docker: [docs/demo.md](docs/demo.md).
 
-## Kết quả đo hiện tại (2026-12-17, BM25-only, LLM tắt, không reranker)
+## Kết quả đo hiện tại (2026-12-18, BM25-only, LLM tắt, không reranker)
 
-Nguồn: `results/eval_dev.json` sha256 `7c537a24…`, `results/eval_test.json` sha256 `cb879db8…`,
+Nguồn: `results/eval_dev.json` sha256 `783014b3…`, `results/eval_test.json` sha256 `f24af6fe…`,
 chi tiết cấu hình và bàn giao ở [docs/checkpoints/CP4.md](docs/checkpoints/CP4.md).
 Bộ đề: 300 câu (dev 150 / test 150), trong đó 100 câu `nl_qa` (40 cũ + 60 mới do agent soạn
 và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `review_status: pending`).
@@ -33,8 +33,8 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 | article_lookup (có "Điều N") | 64/64 | 56/56 |
 | clause_lookup (có "Khoản x Điều N") | 20/20 | 20/20 |
 | fallback_article (Điều 76–79, trích bản gốc + cảnh báo) | 5/5 | 15/15 |
-| **nl_qa** (câu tự nhiên, không nêu số Điều) | **36/47 (0.766)** | **38/53 (0.717)** |
-| **oos** (từ chối câu ngoài phạm vi) | **8/14 (0.571)** | **0/6 (0.0)** |
+| **nl_qa** (câu tự nhiên, không nêu số Điều) | **40/47 (0.851)** | **44/53 (0.830)** |
+| **oos** (từ chối câu ngoài phạm vi) | **8/14 (0.571)** | **1/6 (0.167)** |
 | calc (làm thêm giờ, phép năm) | 15/15 | 15/15 |
 | vi phạm guard trích dẫn/số | 0 | 1 (`qa-029`) |
 
@@ -49,8 +49,8 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
   e5-large 0.3640 vs 0.3506). Serving mặc định vẫn BM25 (không cần model); `/ask` nhận
   `mode=linear|dense|rrf` khi có dense.
 - **Đọc số cho đúng**: câu nêu "Điều N" chỉ kiểm regex + trích đúng điều. Điểm yếu thật còn lại:
-  **OOS không khái quát sang test** (dev 0.571 → test 0.0; 6 câu OOS test đều có coverage cao chồng lấn câu
-  trả lời được); `nl_qa` 0.72–0.77. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
+  **OOS không khái quát sang test** (dev 0.571 → test 0.167; câu OOS test vẫn có coverage cao chồng lấn câu
+  trả lời được); `nl_qa` 0.83–0.85. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
 
 ## Demo công khai
 

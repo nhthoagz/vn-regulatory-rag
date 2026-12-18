@@ -23,9 +23,9 @@
         "items": 5
       },
       "nl_qa": {
-        "accuracy": 0.766,
-        "correct": 36,
-        "gold_cited": 36,
+        "accuracy": 0.8511,
+        "correct": 40,
+        "gold_cited": 40,
         "items": 47
       },
       "oos": {
@@ -46,7 +46,7 @@
     "reranker": "disabled",
     "retrieval": "bm25"
   },
-  "generated_at": "2026-12-17T18:20:12Z",
+  "generated_at": "2026-12-18T17:25:37Z",
   "inputs": {
     "calc_eval": "95f6ae6d5b0dc7ff4c1012acb45702bdf92ae45c1d6fa4ed49320b56a10c5099",
     "chunks_leaf": "973e4ab6c31825123e144c18a1477fdfdd4bab4a2b6cbece9fc19cd86a31c389",
