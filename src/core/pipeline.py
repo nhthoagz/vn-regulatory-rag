@@ -13,6 +13,7 @@ from typing import Any
 from src.common.paths import INDEX_DIR
 from src.core import tools
 from src.core.guard import CITATION_RE, check_answer, numbers_in
+from src.core.llm import LLMClient, LLMUnavailable
 from src.core.tools import CalcError
 from src.retrieval.bm25 import BM25Index, Hit
 
@@ -168,6 +169,7 @@ class Pipeline:
         max_oov_ratio: float | None = None,
         mode: str = "bm25",
         dense_model: str | None = None,
+        llm: LLMClient | None = None,
     ) -> None:
         calibrated_threshold, calibrated_coverage = calibrated_refusal_params()
         calibrated_oov = calibrated_oov_limit()
@@ -185,6 +187,14 @@ class Pipeline:
         self.index = BM25Index().fit([chunk["text"] for chunk in self.chunks])
         self.mode = mode
         self.hybrid = self._build_hybrid(mode, dense_model)
+        self.llm = llm
+
+    def _search_retrieve(self, question: str, top_k: int) -> list[Hit]:
+        """Chọn BM25 hoặc hybrid dựa trên `self.mode`."""
+        if self.hybrid is not None:
+            results = self.hybrid.search(question, top_k=top_k)
+            return [Hit(index=i, score=s) for i, s in results]
+        return self.index.search(question, top_k=top_k)
 
     def _build_hybrid(self, mode: str, dense_model: str | None):
         """Chỉ dựng HybridRetriever khi cần; thiếu numpy/model thì báo lỗi rõ ràng."""
@@ -206,7 +216,7 @@ class Pipeline:
 
     def _default_doc_hits(self, question: str, top_k: int) -> list[Hit]:
         """Top-k ưu tiên văn bản mặc định để tránh trùng nội dung với bản gốc."""
-        hits = self.index.search(question, top_k=max(top_k * 3, 10))
+        hits = self._search_retrieve(question, top_k=max(top_k * 3, 10))
         preferred = [
             hit for hit in hits if self.chunks[hit.index]["doc_id"] == self.default_doc_id
         ]
@@ -236,10 +246,15 @@ class Pipeline:
             for index, chunk in enumerate(self.chunks)
             if chunk["article"] == number and chunk["doc_id"] == self.default_doc_id
         ]
-        ranked = sorted(
-            ((self.index.score_doc(question, index), index) for index in indices), reverse=True
-        )
-        boosted = [self.chunks[index] for score, index in ranked[:top_k] if score > 0]
+        # Chấm điểm: dùng hybrid search nếu có, fallback BM25.
+        if self.hybrid is not None:
+            ranked = self.hybrid.search(question, top_k=len(indices), allow=set(indices))
+            boosted = [self.chunks[index] for index, score in ranked[:top_k] if score > 0]
+        else:
+            ranked = sorted(
+                ((self.index.score_doc(question, index), index) for index in indices), reverse=True
+            )
+            boosted = [self.chunks[index] for score, index in ranked[:top_k] if score > 0]
         if boosted:
             return boosted, [], number
         hits = self._default_doc_hits(question, top_k)
@@ -269,6 +284,71 @@ class Pipeline:
         if intent == "calc_leave":
             return self._calc_leave(question)
         return self._qa(question, top_k)
+
+    def _gen_with_llm(
+        self, question: str, chunks: list[dict], best: dict, extra: list[dict], warning: str | None
+    ) -> str | None:
+        """Gọi LLM để gen câu trả lời tự nhiên; trả None nếu LLM unavailable hoặc fail guard.
+        
+        Luật: LLM chỉ được viết trong context đoạn trích cấp, không bịa số/node_id.
+        Guard fail → trả None (fallback extractive).
+        """
+        if not self.llm or not self.llm.available:
+            return None
+        
+        # Build system prompt yêu cầu LLM tuân thủ guard.
+        system_prompt = (
+            "Bạn là trợ lý hỏi đáp pháp luật tiếng Việt. "
+            "Trả lời dựa CHỈ trên đoạn trích được cấp dưới đây. "
+            "Mọi trích dẫn PHẢI dùng định dạng [[node_id]] giống hệt tên được cho. "
+            "KHÔNG thêm bất kì con số, ngày tháng hoặc tuyên bố nào không có trong đoạn trích. "
+            "Nếu thiếu dữ liệu, hãy nói rõ."
+        )
+        
+        # Build user prompt với context và chỉ dẫn rõ ràng.
+        quote_lines = [
+            f'Đoạn trích chính: "{first_quote(best["text"])}" '
+            f'[[{best["node_id"]}]]'
+        ]
+        for chunk in extra:
+            quote_lines.append(
+                f'Thêm thông tin: "{first_quote(chunk["text"])}" '
+                f'[[{chunk["node_id"]}]]'
+            )
+        if warning:
+            quote_lines.append(f"⚠️ {warning}")
+        quotes = "\n".join(quote_lines)
+        
+        user_prompt = f"""{quotes}
+
+Câu hỏi: {question}
+
+Trả lời ngắn gọn, có trích dẫn [[node_id]] ở cuối từng thông tin mới.
+Giữ định dạng [[node_id]] y hệt."""
+        
+        try:
+            llm_answer = self.llm.complete(system_prompt, user_prompt, temperature=0.1)
+        except LLMUnavailable:
+            return None
+        
+        # Guard lần 2: LLM answer phải tuân thủ luật.
+        node_ids = list(dict.fromkeys(chunk["node_id"] for chunk in [best] + extra))
+        allowed = self._allowed_numbers([best] + extra, question)
+        if warning:
+            allowed |= numbers_in(warning)
+        
+        violations = check_answer(
+            llm_answer,
+            allowed_node_ids=node_ids,
+            allowed_numbers=allowed,
+            required_warning=warning,
+        )
+        
+        if violations:
+            # LLM bị guard chặn, không retry thêm nữa.
+            return None
+        
+        return llm_answer
 
     def _qa(self, question: str, top_k: int) -> Answer:
         if is_smalltalk(question):
@@ -338,6 +418,22 @@ class Pipeline:
                 violations=violations,
             )
 
+        # Guard pass lần 1. Thử gọi LLM nếu có.
+        llm_answer = self._gen_with_llm(question, chunks, best, extra, warning)
+        if llm_answer is not None:
+            # LLM pass guard lần 2, dùng câu trả lời từ LLM.
+            answer = self.render(llm_answer)
+            return Answer(
+                question,
+                "qa",
+                answer,
+                citations=list(dict.fromkeys(chunk["citation"] for chunk in chunks)),
+                node_ids=node_ids,
+                warnings=warnings,
+                retrieved=chunks,
+            )
+        
+        # LLM unavailable, fail, hoặc fail guard → fallback extractive.
         answer = self.render(checked)
         return Answer(
             question,
