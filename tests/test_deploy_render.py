@@ -41,7 +41,12 @@ def test_render_dockerfile_never_copies_law_data_and_uses_bootstrap() -> None:
     assert ".pdf" not in text
     assert "HF_TOKEN" in text
     copy_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("COPY")]
-    assert not any("data/" in line or "rules/" in line for line in copy_lines)
+    # fallback_map.json là config (không chứa text luật), được phép COPY
+    disallowed = [
+        line for line in copy_lines
+        if ("data/" in line or "rules/" in line) and "fallback_map.json" not in line
+    ]
+    assert not disallowed, f"COPY line chứa dữ liệu luật: {disallowed}"
 
 
 def test_bootstrap_required_files_are_the_serving_artifacts() -> None:

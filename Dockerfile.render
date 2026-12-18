@@ -1,9 +1,11 @@
 # Dockerfile cho Render (free web service) và mọi host container miễn phí.
 #
 # Văn bản luật KHÔNG nằm trong image: lúc container khởi động, scripts/render_bootstrap.py
-# tải `data/processed`, `data/index/fallback_map.json`, `rules/*.yaml` từ HF Dataset private
-# (secret `HF_TOKEN`, biến `DATA_REPO_ID`). Nhờ vậy image nhỏ (~200 MB) và repo public
-# không chứa văn bản luật (SPEC §10, rule 4).
+# tải `data/processed/*.jsonl` và `rules/*.yaml` từ HF Dataset private
+# (secret `HF_TOKEN`, biến `DATA_REPO_ID`).
+# 
+# Lưu ý: `data/index/fallback_map.json` là file config (mapping + cảnh báo), không chứa text luật,
+# nên được COPY vào image (không cần tải từ dataset).
 #
 # Build local: docker build -f Dockerfile.render -t vn-rag:render .
 # Chạy local:  docker run --rm -p 8000:8000 -e PORT=8000 --env-file .env vn-rag:render
@@ -29,6 +31,10 @@ COPY src ./src
 COPY config ./config
 COPY scripts ./scripts
 RUN mkdir -p data/processed data/index rules
+
+# fallback_map.json là config (mapping + cảnh báo), không chứa text luật → được embed vào image.
+# Tệp dữ liệu (nodes.jsonl, chunks_*.jsonl, rules/) được tải từ HF Dataset lúc runtime.
+COPY data/index/fallback_map.json ./data/index/
 
 # Render cấp PORT lúc runtime; mặc định 10000 theo tài liệu Render.
 ENV PORT=10000

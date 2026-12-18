@@ -21,13 +21,13 @@ from pathlib import Path
 DATA_REPO_DEFAULT = "ruhua2305/vn-regulatory-rag-data"
 ARTIFACT_PATTERNS = [
     "data/processed/*.jsonl",
-    "data/index/fallback_map.json",
     "rules/*.yaml",
+    # fallback_map.json được COPY vào image, không cần tải
 ]
 REQUIRED_FILES = [
     "data/processed/chunks_leaf.jsonl",
     "data/processed/nodes.jsonl",
-    "data/index/fallback_map.json",
+    "data/index/fallback_map.json",  # Giờ được embed vào image
     "rules/overtime.yaml",
 ]
 
