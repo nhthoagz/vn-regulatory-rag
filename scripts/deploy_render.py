@@ -103,14 +103,37 @@ def service_payload(owner_id: str) -> dict:
 
 
 def expected_env_vars(data_repo_id: str) -> dict[str, str]:
-    """Biến môi trường runtime: HF token để tải dataset private + repo id."""
+    """Biến môi trường runtime: HF token để tải dataset private + LLM provider A."""
     from dotenv import load_dotenv
 
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     hf_token = os.environ.get("HF_TOKEN", "").strip()
     if not hf_token:
         raise SystemExit("Thiếu HF_TOKEN trong .env (cần để tải dataset private lúc khởi động)")
-    return {"HF_TOKEN": hf_token, "DATA_REPO_ID": data_repo_id, "PYTHONUNBUFFERED": "1"}
+    
+    env_vars = {
+        "HF_TOKEN": hf_token,
+        "DATA_REPO_ID": data_repo_id,
+        "PYTHONUNBUFFERED": "1",
+    }
+    
+    # LLM provider A: OpenRouter + Nemotron (optional, enable if configured).
+    llm_base_url = os.environ.get("VN_RAG_LLM_A_BASE_URL", "").strip()
+    llm_api_key = os.environ.get("VN_RAG_LLM_A_API_KEY", "").strip()
+    llm_model = os.environ.get("VN_RAG_LLM_A_MODEL", "").strip()
+    
+    if llm_base_url and llm_api_key and llm_model:
+        env_vars["VN_RAG_LLM_A_BASE_URL"] = llm_base_url
+        env_vars["VN_RAG_LLM_A_API_KEY"] = llm_api_key
+        env_vars["VN_RAG_LLM_A_MODEL"] = llm_model
+        print("(LLM provider A đã được cấu hình)", file=sys.stderr)
+    else:
+        print(
+            "(LLM provider A chưa cấu hình; hệ thống sẽ chạy extractive-only)",
+            file=sys.stderr,
+        )
+    
+    return env_vars
 
 
 def upsert_env_vars(token: str, service_id: str, env_vars: dict[str, str]) -> tuple[int, object]:
