@@ -1,0 +1,30 @@
+name: keepalive
+
+# Giữ Render free web service không bị ngủ sau ~15 phút rỗng traffic (gây Bad Gateway khi mở link).
+# Ping /health mỗi 5 phút. Tắt workflow này nếu cần tiết kiệm 750 giờ free instance của workspace.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping demo health endpoint (thức dậy nếu đang ngủ)
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 100 \
+              https://vn-regulatory-rag.onrender.com/health || true)
+            echo "attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "service không phản hồi 200 sau 3 lần thử" >&2
+          exit 1

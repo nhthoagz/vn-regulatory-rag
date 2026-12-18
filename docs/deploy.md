@@ -112,6 +112,14 @@ make render-status            # in JSON trạng thái service
 uv run python -m scripts.deploy_render --dry-run   # xem payload
 ```
 
+### Giữ service không ngủ (keepalive)
+
+Render free ngủ sau ~15 phút không có traffic; khi ngủ, mở link có thể gặp `Bad Gateway` trong lúc container
+thức dậy. Workflow `.github/workflows/keepalive.yml` ping `GET /health` mỗi 5 phút bằng GitHub Actions
+(và có `workflow_dispatch` để ping thủ công). Nếu cần tiết kiệm 750 giờ free instance của workspace,
+tắt workflow này trong tab Actions; khi đó mở link lần đầu có thể mất ~50 s hoặc cần `make deploy-render`
+để khởi động lại instance.
+
 ### Giới hạn của bản free
 
 - Ngủ sau ~15 phút rảnh → request đầu chậm ~50 s (ghi rõ trong README để người xem CV không bất ngờ).

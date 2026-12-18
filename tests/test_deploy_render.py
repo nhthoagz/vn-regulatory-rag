@@ -73,3 +73,11 @@ def test_no_secret_literals_in_deploy_scripts() -> None:
         text = (root / name).read_text(encoding="utf-8")
         assert "rnd_" not in text, name
         assert not re.search(r"hf_[A-Za-z0-9]{20,}", text), name
+
+
+def test_keepalive_workflow_pings_public_health_endpoint() -> None:
+    path = Path(__file__).resolve().parents[1] / ".github/workflows/keepalive.yml"
+    text = path.read_text(encoding="utf-8")
+    assert "*/5 * * * *" in text
+    assert "vn-regulatory-rag.onrender.com/health" in text
+    assert "workflow_dispatch" in text

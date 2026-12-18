@@ -55,7 +55,7 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 ## Demo công khai
 
 **https://vn-regulatory-rag.onrender.com/** — API + trang hỏi đáp, chạy miễn phí trên Render
-(free web service, Docker; ngủ sau ~15 phút không có request, request đầu tiên chậm ~50 s).
+(free web service, Docker; đã bật keepalive bằng GitHub Actions ping `/health` mỗi 5 phút để không ngủ; nếu bị ngủ, request đầu tiên chậm ~50 s).
 
 - `GET /health` → `{"status":"ok","chunks":1603,"nodes":2175,"rules":13}`
 - `POST /ask` · `POST /calc/overtime` · `POST /calc/leave` · `GET /` (trang demo).
