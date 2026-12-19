@@ -18,6 +18,7 @@ from src.core.tools import CalcError
 from src.retrieval.bm25 import BM25Index, Hit
 
 ARTICLE_RE = re.compile(r"điều\s+(\d+[a-z]?)", re.I)
+CLAUSE_POINT_RE = re.compile(r"(khoản\s+\d+|điểm\s+[a-zđ]\b)", re.I)
 SMALLTALK_PATTERNS = (
     r"(?:xin\s+)?chào(?:\s+(?:bạn|anh|chị|em|ad|admin|bot|nhé|nha|ơi))*",
     r"(?:cảm\s+ơn|cám\s+ơn|thanks|thank\s+you)"
@@ -127,13 +128,24 @@ def load_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def _truncate_quote(text: str, limit: int = MAX_QUOTE_CHARS) -> str:
+    """Cắt theo giới hạn ký tự nhưng không cắt giữa số/từ (guard số sẽ báo nhầm)."""
+    if len(text) <= limit:
+        return text.strip()
+    cut = text[:limit]
+    space = cut.rfind(" ")
+    if space > 0:
+        cut = cut[:space]
+    return cut.strip()
+
+
 def first_quote(text: str) -> str:
     """Câu đầu tiên đủ dài của chunk, cắt theo giới hạn ký tự."""
     for sentence in SENTENCE_END.split(text):
         candidate = sentence.strip()
         if len(candidate) >= 40:
-            return candidate[:MAX_QUOTE_CHARS].strip()
-    return text.strip()[:MAX_QUOTE_CHARS].strip()
+            return _truncate_quote(candidate)
+    return _truncate_quote(text.strip())
 
 
 def detect_intent(question: str) -> str:
@@ -152,6 +164,9 @@ def detect_intent(question: str) -> str:
     ) and YEARS_RE.search(question):
         return "calc_leave"
     return "qa"
+
+
+MAX_FULL_ARTICLE_CHUNKS = 20
 
 
 class Pipeline:
@@ -221,6 +236,20 @@ class Pipeline:
             hit for hit in hits if self.chunks[hit.index]["doc_id"] == self.default_doc_id
         ]
         return (preferred or hits)[:top_k]
+
+    def _wants_full_article(self, question: str) -> bool:
+        """True nếu câu hỏi hỏi toàn bộ Điều (không chỉ định Khoản/Điểm cụ thể)."""
+        return bool(ARTICLE_RE.search(question)) and not CLAUSE_POINT_RE.search(question)
+
+    def _same_article_chunks(self, chunks: list[dict], article: str) -> list[dict]:
+        """Toàn bộ chunk cùng Điều, sort theo node_id để đúng thứ tự Khoản/Điểm."""
+        doc_id = chunks[0]["doc_id"]
+        same = [
+            chunk
+            for chunk in self.chunks
+            if chunk["doc_id"] == doc_id and chunk["article"] == article
+        ]
+        return sorted(same, key=lambda chunk: chunk["node_id"])
 
     def _candidates(self, question: str, top_k: int) -> tuple[list[dict], list[str], str | None]:
         """Ứng viên cho câu hỏi, có boost theo Điều và fallback khi văn bản mặc định thiếu Điều."""
@@ -378,23 +407,37 @@ Giữ định dạng [[node_id]] y hệt."""
                 )
 
         best = chunks[0]
-        markup = f'"{first_quote(best["text"])}" [[{best["node_id"]}]]'
-        extra: list[dict] = []
-        seen_citations = {best["citation"]}
-        for chunk in chunks[1:]:
-            if chunk["citation"] in seen_citations:
-                continue
-            seen_citations.add(chunk["citation"])
-            extra.append(chunk)
-            if len(extra) == 3:
-                break
-        if extra:
-            markup += "\nXem thêm: " + ", ".join(f"[[{chunk['node_id']}]]" for chunk in extra)
+        full_chunks: list[dict] = []
+        if article is not None and self._wants_full_article(question):
+            full_chunks = self._same_article_chunks(chunks, article)
+            if len(full_chunks) > MAX_FULL_ARTICLE_CHUNKS:
+                full_chunks = full_chunks[:MAX_FULL_ARTICLE_CHUNKS]
+        if len(full_chunks) > 1:
+            best = full_chunks[0]
+            markup = "\n".join(
+                f'"{first_quote(chunk["text"])}" [[{chunk["node_id"]}]]' for chunk in full_chunks
+            )
+            extra: list[dict] = full_chunks[1:]
+            source_chunks = full_chunks
+        else:
+            markup = f'"{first_quote(best["text"])}" [[{best["node_id"]}]]'
+            extra = []
+            seen_citations = {best["citation"]}
+            for chunk in chunks[1:]:
+                if chunk["citation"] in seen_citations:
+                    continue
+                seen_citations.add(chunk["citation"])
+                extra.append(chunk)
+                if len(extra) == 3:
+                    break
+            if extra:
+                markup += "\nXem thêm: " + ", ".join(f"[[{chunk['node_id']}]]" for chunk in extra)
+            source_chunks = chunks
 
         warning = warnings[0] if warnings else None
-        node_ids = list(dict.fromkeys(chunk["node_id"] for chunk in chunks))
+        node_ids = list(dict.fromkeys(chunk["node_id"] for chunk in source_chunks))
         checked = markup + (f"\n{warning}" if warning else "")
-        allowed = self._allowed_numbers(chunks, question)
+        allowed = self._allowed_numbers(source_chunks, question)
         if warning:
             allowed |= numbers_in(warning)
         violations = check_answer(
@@ -414,12 +457,12 @@ Giữ định dạng [[node_id]] y hệt."""
                 text,
                 node_ids=node_ids[:3],
                 warnings=warnings,
-                retrieved=chunks,
+                retrieved=source_chunks,
                 violations=violations,
             )
 
         # Guard pass lần 1. Thử gọi LLM nếu có.
-        llm_answer = self._gen_with_llm(question, chunks, best, extra, warning)
+        llm_answer = self._gen_with_llm(question, source_chunks, best, extra, warning)
         if llm_answer is not None:
             # LLM pass guard lần 2, dùng câu trả lời từ LLM.
             answer = self.render(llm_answer)
@@ -427,10 +470,10 @@ Giữ định dạng [[node_id]] y hệt."""
                 question,
                 "qa",
                 answer,
-                citations=list(dict.fromkeys(chunk["citation"] for chunk in chunks)),
+                citations=list(dict.fromkeys(chunk["citation"] for chunk in source_chunks)),
                 node_ids=node_ids,
                 warnings=warnings,
-                retrieved=chunks,
+                retrieved=source_chunks,
             )
         
         # LLM unavailable, fail, hoặc fail guard → fallback extractive.
@@ -439,10 +482,10 @@ Giữ định dạng [[node_id]] y hệt."""
             question,
             "qa",
             answer,
-            citations=list(dict.fromkeys(chunk["citation"] for chunk in chunks)),
+            citations=list(dict.fromkeys(chunk["citation"] for chunk in source_chunks)),
             node_ids=node_ids,
             warnings=warnings,
-            retrieved=chunks,
+            retrieved=source_chunks,
         )
 
     def _calc_overtime(self, question: str) -> Answer:

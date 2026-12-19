@@ -6,46 +6,47 @@
     "types": {
       "article_lookup": {
         "accuracy": 1.0,
+        "complete": 56,
+        "complete_rate": 1.0,
         "correct": 56,
         "gold_cited": 56,
         "items": 56
       },
       "clause_lookup": {
         "accuracy": 1.0,
+        "complete": 0,
+        "complete_rate": null,
         "correct": 20,
         "gold_cited": 20,
         "items": 20
       },
       "fallback_article": {
         "accuracy": 1.0,
+        "complete": 15,
+        "complete_rate": 1.0,
         "correct": 15,
         "gold_cited": 15,
         "items": 15
       },
       "nl_qa": {
         "accuracy": 0.8302,
+        "complete": 0,
+        "complete_rate": null,
         "correct": 44,
         "gold_cited": 44,
         "items": 53
       },
       "oos": {
         "accuracy": 0.1667,
+        "complete": 0,
+        "complete_rate": null,
         "correct": 1,
         "gold_cited": 0,
         "items": 6
       }
     },
-    "violation_samples": [
-      {
-        "answer": "Không trích nguyên văn được an toàn; nguồn liên quan: [Bộ luật Lao động số 45/2019/QH14, Điều 29, Khoản 1] [Bộ luật Lao động số 45/2019/QH14, Điều 29, Khoản 4] [Bộ luật Lao động số 45/2019/QH14, Điều ",
-        "qid": "qa-029",
-        "type": "article_lookup",
-        "violations": [
-          "so_khong_co_trong_nguon: ['0']"
-        ]
-      }
-    ],
-    "violations": 1
+    "violation_samples": [],
+    "violations": 0
   },
   "config": {
     "bm25_min_score": 0.0,
@@ -55,7 +56,7 @@
     "reranker": "disabled",
     "retrieval": "bm25"
   },
-  "generated_at": "2026-12-18T17:25:43Z",
+  "generated_at": "2026-12-19T09:08:16Z",
   "inputs": {
     "calc_eval": "95f6ae6d5b0dc7ff4c1012acb45702bdf92ae45c1d6fa4ed49320b56a10c5099",
     "chunks_leaf": "973e4ab6c31825123e144c18a1477fdfdd4bab4a2b6cbece9fc19cd86a31c389",

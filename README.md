@@ -21,10 +21,11 @@ Trang `/` là demo tương tác (HTML + gọi API cùng origin): tab hỏi đáp
 badge cảnh báo nguồn và danh sách trích dẫn; tab tính lương làm thêm và nghỉ hằng năm.
 Hướng dẫn quay demo và cách đóng gói Docker: [docs/demo.md](docs/demo.md).
 
-## Kết quả đo hiện tại (2026-12-18, BM25-only, LLM tắt, không reranker)
+## Kết quả đo hiện tại (2026-12-19, BM25-only, LLM tắt, không reranker)
 
-Nguồn: `results/eval_dev.json` sha256 `783014b3…`, `results/eval_test.json` sha256 `f24af6fe…`,
-chi tiết cấu hình và bàn giao ở [docs/checkpoints/CP4.md](docs/checkpoints/CP4.md).
+Nguồn: `results/eval_dev.json` sha256 `844b2af3…`, `results/eval_test.json` sha256 `41f12049…`,
+chi tiết cấu hình và bàn giao ở [docs/checkpoints/CP4.md](docs/checkpoints/CP4.md) và
+[docs/checkpoints/CP5-full-article.md](docs/checkpoints/CP5-full-article.md).
 Bộ đề: 300 câu (dev 150 / test 150), trong đó 100 câu `nl_qa` (40 cũ + 60 mới do agent soạn
 và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `review_status: pending`).
 
@@ -36,7 +37,13 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 | **nl_qa** (câu tự nhiên, không nêu số Điều) | **40/47 (0.851)** | **44/53 (0.830)** |
 | **oos** (từ chối câu ngoài phạm vi) | **8/14 (0.571)** | **1/6 (0.167)** |
 | calc (làm thêm giờ, phép năm) | 15/15 | 15/15 |
-| vi phạm guard trích dẫn/số | 0 | 1 (`qa-029`) |
+| vi phạm guard trích dẫn/số | 0 | 0 |
+
+- Câu hỏi toàn Điều ("Điều N quy định gì?") trả về đủ mọi Khoản/Điểm của Điều, đúng thứ tự,
+  mỗi đoạn có trích dẫn riêng. `complete_rate` (mọi leaf gold đều được trích) trong JSON:
+  article_lookup dev 64/64 = 1.0, test 56/56 = 1.0; fallback_article dev 5/5 = 1.0, test 15/15 = 1.0.
+- Vi phạm guard còn lại trước đây (`qa-029`, số `0` bị cắt giữa chừng bởi `first_quote`) đã sửa:
+  `first_quote` giờ cắt theo ranh giới từ, không cắt giữa số.
 
 - Retrieval BM25 (leaf): dev P@5 0.1147, nDCG@10 0.3831 [0.3120, 0.4521], MRR 0.3766 (136 câu);
   test P@5 0.1181, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 câu).
@@ -48,7 +55,8 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
   trên test chênh lệch dương nhưng CI chứa 0 (bge-m3 linear 0.3556 vs BM25 0.3506;
   e5-large 0.3640 vs 0.3506). Serving mặc định vẫn BM25 (không cần model); `/ask` nhận
   `mode=linear|dense|rrf` khi có dense.
-- **Đọc số cho đúng**: câu nêu "Điều N" chỉ kiểm regex + trích đúng điều. Điểm yếu thật còn lại:
+- **Đọc số cho đúng**: câu nêu "Điều N" được tra theo regex và nay trả về đủ mọi Khoản/Điểm của Điều
+  (`complete_rate` = 1.0), nhưng vẫn là tra cứu theo số Điều chứ không phải hiểu ngôn ngữ. Điểm yếu thật còn lại:
   **OOS không khái quát sang test** (dev 0.571 → test 0.167; câu OOS test vẫn có coverage cao chồng lấn câu
   trả lời được); `nl_qa` 0.83–0.85. Chi tiết giới hạn: CP4 §4 và FINAL_REPORT.
 
@@ -70,7 +78,7 @@ và tự đối chiếu nội dung chunk, tất cả `author: llm_draft`, `revie
 
 ```bash
 source scripts/env.sh
-make check        # ruff + leak + pytest nhanh (129 passed, 15 deselected)
+make check        # ruff + leak + pytest nhanh (146 passed, 29 deselected)
 make t T=tests/test_api.py
 make eval-dev     # ngưỡng lấy từ config/thresholds.yaml
 ```
@@ -91,5 +99,4 @@ make eval-dev     # ngưỡng lấy từ config/thresholds.yaml
   Trích đúng nhưng diễn giải sai không bị bắt.
 - Bản hợp nhất thiếu trang in 33–34 (mất Điều 76–79): trả từ bản gốc kèm cảnh báo; chưa biết VBHN có sửa 4 Điều này hay không.
 - Bộ đề do agent sinh; split test đã bị xem ở các lần chạy trước, không còn "đóng băng sạch".
-- Chưa deploy công khai (không có token HF trong môi trường); demo chạy cục bộ + Dockerfile.
 - OCR là nguồn gốc của một số lỗi chữ (ví dụ `Điêu`, `hăng tuân`) đã thấy trong trích dẫn.

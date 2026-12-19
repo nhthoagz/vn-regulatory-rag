@@ -17,7 +17,12 @@ from typing import Any
 from src.common.config import load_settings
 from src.common.paths import EVAL_DIR, INDEX_DIR, PROCESSED_DIR, REPO_ROOT, RESULTS_DIR
 from src.core.pipeline import DEFAULT_THRESHOLD, Pipeline
-from src.evaluation.metrics import answers_gold, bootstrap_ci, ndcg_at_k
+from src.evaluation.metrics import (
+    answers_gold,
+    answers_gold_complete,
+    bootstrap_ci,
+    ndcg_at_k,
+)
 from src.retrieval.bm25 import BM25Index
 
 DEFAULT_DOC = "18-VBHN-VPQH-2026"
@@ -115,7 +120,9 @@ def evaluate_answers(
                     "answer": answer.answer[:200],
                 }
             )
-        bucket = per_type.setdefault(item["type"], {"items": 0, "correct": 0, "gold_cited": 0})
+        bucket = per_type.setdefault(
+            item["type"], {"items": 0, "correct": 0, "gold_cited": 0, "complete": 0}
+        )
         bucket["items"] += 1
         violations += len(answer.violations)
         gold = set(item["gold_node_ids"])
@@ -124,6 +131,8 @@ def evaluate_answers(
             continue
         cited = answers_gold(gold, answer.node_ids)
         bucket["gold_cited"] += int(cited)
+        if item["type"] in ("article_lookup", "fallback_article"):
+            bucket["complete"] += int(answers_gold_complete(gold, answer.node_ids))
         if item.get("expect_warning"):
             bucket["correct"] += int(bool(answer.warnings) and cited)
         else:
@@ -149,6 +158,11 @@ def evaluate_answers(
                 **bucket,
                 "accuracy": (
                     round(bucket["correct"] / bucket["items"], 4) if bucket["items"] else 0.0
+                ),
+                "complete_rate": (
+                    round(bucket["complete"] / bucket["items"], 4)
+                    if name in ("article_lookup", "fallback_article") and bucket["items"]
+                    else None
                 ),
             }
             for name, bucket in sorted(per_type.items())

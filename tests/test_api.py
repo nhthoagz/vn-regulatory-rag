@@ -70,6 +70,24 @@ def test_ask_warns_when_article_missing_from_consolidated_document() -> None:
 
 
 @pytest.mark.realdata
+def test_ask_full_article_returns_all_points() -> None:
+    response = client.post("/ask", json={"question": "nội dung điều 55 là gì?"})
+    payload = response.json()
+    assert not payload["violations"]
+    assert not payload["refused"]
+    assert payload["node_ids"] == [
+        "18-VBHN-VPQH-2026:D55.K1",
+        "18-VBHN-VPQH-2026:D55.K2.a",
+        "18-VBHN-VPQH-2026:D55.K2.b",
+        "18-VBHN-VPQH-2026:D55.K2.c",
+        "18-VBHN-VPQH-2026:D55.K2.d",
+        "18-VBHN-VPQH-2026:D55.K2.đ",
+        "18-VBHN-VPQH-2026:D55.K3",
+    ]
+    assert "Hợp đồng cho thuê lại lao động gồm các nội dung chủ yếu sau đây" in payload["answer"]
+
+
+@pytest.mark.realdata
 def test_calc_overtime_uses_rule_from_yaml() -> None:
     response = client.post(
         "/calc/overtime", json={"hourly_wage": "50000", "hours": "4", "kind": "weekday"}

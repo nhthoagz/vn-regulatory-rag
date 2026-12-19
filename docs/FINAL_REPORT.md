@@ -1,6 +1,6 @@
 # Báo cáo cuối — vn-regulatory-rag
 
-Cập nhật 2026-12-17. Mọi số dưới đây copy từ artifact trong `results/` và `docs/checkpoints/CP4.md`.
+Cập nhật 2026-12-19. Mọi số dưới đây copy từ artifact trong `results/` và `docs/checkpoints/CP4.md`.
 
 ## 1. Dữ liệu và ingest
 
@@ -26,8 +26,8 @@ sha256 `0f9f1619…`); OCR: `results/ocr_report.json` (86/86 và 83/83 trang đ�
 
 ## 3. Kết quả trả lời (BM25-only, LLM tắt, ngưỡng cov 0.40 / score 0.0)
 
-`results/eval_dev.json` sha256 `783014b3…` (`generated_at` 2026-12-18T17:25:37Z);
-`results/eval_test.json` sha256 `f24af6fe…` (`generated_at` 2026-12-18T17:25:43Z).
+`results/eval_dev.json` sha256 `844b2af3…` (`generated_at` 2026-12-19T09:08:10Z);
+`results/eval_test.json` sha256 `41f12049…` (`generated_at` 2026-12-19T09:08:16Z).
 
 | Loại | dev (đúng/tổng) | test (đúng/tổng) |
 |---|---|---|
@@ -37,7 +37,10 @@ sha256 `0f9f1619…`); OCR: `results/ocr_report.json` (86/86 và 83/83 trang đ�
 | nl_qa | 40/47 (0.8511) | 44/53 (0.8302) |
 | oos | 8/14 (0.5714) | 1/6 (0.1667) |
 | calc | 15/15 | 15/15 |
-| vi phạm guard | 0 | 1 (`qa-029`) |
+| vi phạm guard | 0 | 0 |
+
+`complete_rate` (mọi leaf gold đều được trích — bắt buộc cho câu hỏi toàn Điều):
+article_lookup dev 64/64 = 1.0, test 56/56 = 1.0; fallback_article dev 5/5 = 1.0, test 15/15 = 1.0.
 
 Retrieval BM25 leaf: dev P@5 0.1147, R@10 0.4674, nDCG@10 0.3831 [0.3120, 0.4521], MRR 0.3766 (136 câu);
 test P@5 0.1181, R@10 0.4711, nDCG@10 0.3506 [0.2878, 0.4152], MRR 0.3373 (144 câu).
@@ -85,14 +88,25 @@ public và truyền URL không có hậu tố `.git`.
   dev 0.766 → 0.851, test 0.717 → 0.830; `oos` test 0.0 → 0.167.
 - Footer trang `/` sửa từ "Demo chạy cục bộ" thành mô tả đúng môi trường trực tuyến.
 
+## 3e. Trả lời đủ toàn Điều (2026-12-19)
+
+- Câu hỏi "Điều N quy định gì?" / "nội dung Điều N là gì?" (có số Điều, không nêu Khoản/Điểm)
+  nay trả về **toàn bộ** leaf chunk của Điều, sort theo `node_id` (đúng thứ tự Khoản/Điểm), mỗi đoạn
+  có trích dẫn riêng; `node_ids` gồm đủ mọi leaf của Điều, guard vẫn tính trên toàn tập đó.
+- Câu hỏi nêu Khoản/Điểm cụ thể hoặc không nêu số Điều giữ nguyên hành vi cũ (1 đoạn chính + "Xem thêm").
+- Thêm `complete_rate` vào `scripts/eval.py`: yêu cầu mọi leaf gold đều được trích (trước đây
+  `answers_gold` chỉ cần một khớp nên che lỗi trả thiếu nội dung Điều 55).
+- Sửa lỗi `first_quote` cắt giữa số ("…trong 0" từ "…02 tháng"), nguyên nhân vi phạm guard `qa-029`
+  (`so_khong_co_trong_nguon: ['0']`) trước đây: giờ cắt theo ranh giới từ. Vi phạm guard test: 1 → 0.
+- Bản live Render cần chờ deploy lại từ `origin/main` để có hành vi mới.
+
 ## 4. Giới hạn (không tô hồng)
 
-- **OOS không khái quát sang test**: dev 0.571 → test 0.0. 6 câu OOS test có coverage 0.41–0.73,
+- **OOS không khái quát sang test**: dev 0.571 → test 0.167. 6 câu OOS test có coverage 0.41–0.73,
   chồng lấn câu trả lời được, nên ngưỡng coverage trên dev không tách được. Cần thêm câu OOS dev
   và một guard relevance mạnh hơn (dense/LLM) trước khi tuyên bố chống OOS.
-- **nl_qa 0.72–0.77**: còn lỗi trích lệch Khoản/Điểm; chưa reranker, LLM tắt.
+- **nl_qa 0.83–0.85**: còn lỗi trích lệch Khoản/Điểm; chưa reranker, LLM tắt.
 - 60 câu NL mới do agent soạn từ nội dung chunk, chưa có người đọc duyệt nghĩa pháp lý.
 - Test split không còn "đóng băng sạch" (đã xem ở các lần chạy trước); khi đổi bộ đề đã sinh lại
   và hiệu chỉnh lại ngưỡng trên dev, nhưng không nên coi điểm test là ước lượng độc lập.
 - Không hứa "không ảo giác"; guard không bắt lỗi trích đúng nhưng diễn giải sai.
-- Chưa deploy công khai (xem docs/demo.md; cần HF token có quyền ghi nếu muốn tạo Space).

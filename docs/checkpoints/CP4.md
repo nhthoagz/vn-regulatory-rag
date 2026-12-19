@@ -3,8 +3,8 @@
 - Ngày chốt lại: 2026-12-18 (bản mới nhất; cập nhật sau khi review bản live trên Render).
 - Artifact:
   - `results/oos_thresholds.json` sha256 `8b2c24761fcacd1b0db6467db726bf083c2f5a3be38bbda4a626e22807abc3fc`
-  - `results/eval_dev.json` sha256 `783014b3e140a6362c8f871466dc7e11fcfb62cfd585a9837a85684b6b0de222`
-  - `results/eval_test.json` sha256 `f24af6fec640d5d6ec4a3aee12ad50fe96e67020cd498f3d7bbddd0811be4468`
+  - `results/eval_dev.json` sha256 `844b2af36267f7b584cd47679103fbf2167a773abe8916095ee60c4a5e13f159`
+  - `results/eval_test.json` sha256 `41f12049853dda855c983fd8317daae3beb5704dc82bd9300bc98c21af4b5920`
   - `config/thresholds.yaml` sha256 `e6487dff7f78b0ae90a9f59d85dbe1bcb23485dbeaad3346b424c10feb06b61c`
   - `eval/qa_eval.jsonl` sha256 `9c87ec539cc235446cece62ec06208febad9b76b5d9ad9fa5bbcba6dd4c217b0` (300 câu)
   - `eval/nl_questions.jsonl` sha256 `f2563e93…` (100 câu NL, `author: llm_draft`, `review_status: pending`)
@@ -33,7 +33,10 @@
 | nl_qa | 0.8511 (40/47) | 0.8302 (44/53) |
 | oos | 0.5714 (8/14) | **0.1667 (1/6)** |
 | calc | 15/15 | 15/15 |
-| vi phạm guard | 0 | 1 (`qa-029`) |
+| vi phạm guard | 0 | 0 |
+
+`complete_rate` (mọi leaf gold đều được trích, thêm 2026-12-19 — xem CP5-full-article.md):
+article_lookup dev 64/64 = 1.0, test 56/56 = 1.0; fallback_article dev 5/5 = 1.0, test 15/15 = 1.0.
 
 Retrieval BM25 leaf: dev nDCG@10 0.3831 [0.3120, 0.4521]; test 0.3506 [0.2878, 0.4152].
 

@@ -28,6 +28,17 @@ def answers_gold(gold_ids: Iterable[str], cited_ids: Iterable[str]) -> bool:
     return any(node_id_matches(g, c) for g in gold for c in cited)
 
 
+def answers_gold_complete(gold_ids: Iterable[str], cited_ids: Iterable[str]) -> bool:
+    """True nếu MỌI gold node đều được trích (hoặc con của gold), không chỉ một phần.
+
+    Dùng cho article_lookup/fallback_article: hỏi toàn Điều phải trả lời đủ mọi Khoản/Điểm;
+    `answers_gold` (chỉ cần một khớp) không phát hiện được câu trả lời thiếu sót.
+    """
+    gold = list(gold_ids)
+    cited = list(cited_ids)
+    return bool(gold) and all(any(node_id_matches(g, c) for c in cited) for g in gold)
+
+
 def dcg(relevances: Sequence[int]) -> float:
     """Discounted Cumulative Gain với gain nhị phân."""
     return sum(rel / math.log2(index + 2) for index, rel in enumerate(relevances))
